@@ -9,9 +9,26 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Check, Clock, Home, RotateCcw, Sparkles, Trophy } from 'lucide-react-native';
+import {
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Eye,
+  Home,
+  Lock,
+  Sparkles,
+  Trophy,
+  XCircle,
+} from 'lucide-react-native';
 
-import type { DuelOutcome } from '../services/storage';
+import type { DuelGuess, DuelOutcome } from '../services/storage';
+import {
+  DUEL_CATEGORIES,
+  getCategoryMeta,
+  type DuelCategory,
+  type Matchup,
+} from '../services/supabase';
 
 export type RankGrade = 'S' | 'A' | 'B' | 'C' | 'D';
 
@@ -86,7 +103,7 @@ function getRankStyle(score: number): RankStyle {
       return {
         grade,
         label: 'D-Rank',
-        tagline: 'Crate Digger • Run It Back',
+        tagline: 'Crate Digger • Back Tomorrow',
         badgeClass: 'border-rose-400/60 bg-rose-500/20',
         ringClass: 'border-rose-300/50 bg-rose-400/15',
         letterClass: 'text-rose-300',
@@ -102,25 +119,42 @@ function outcomeToEmoji(outcome: DuelOutcome): string {
   return '🔴';
 }
 
+function formatGuessLabel(guess: DuelGuess | undefined, outcome: DuelOutcome): string {
+  if (guess === 'UP') return 'Picked HIGHER';
+  if (guess === 'DOWN') return 'Picked LOWER';
+  if (guess === 'TIMEOUT' || outcome === 'timeout') return 'Timed Out';
+  return outcome === 'correct' ? 'Correct' : 'Wrong';
+}
+
 interface ResultsModalProps {
   visible: boolean;
-  themeTitle: string;
+  category: DuelCategory;
+  completedCategories: Record<DuelCategory, boolean>;
   playDate: string;
   score: number;
+  matchups: Matchup[];
   results: DuelOutcome[];
+  guesses: DuelGuess[];
+  pointsByCard: (number | null)[];
   answerTimesMs: number[];
-  onReplay: () => void;
+  onInspectCard: (cardIndex: number) => void;
+  onSelectCategory: (category: DuelCategory) => void;
   onHome: () => void;
 }
 
 export function ResultsModal({
   visible,
-  themeTitle,
+  category,
+  completedCategories,
   playDate,
   score,
+  matchups,
   results,
+  guesses,
+  pointsByCard,
   answerTimesMs,
-  onReplay,
+  onInspectCard,
+  onSelectCategory,
   onHome,
 }: ResultsModalProps) {
   const [showToast, setShowToast] = useState(false);
@@ -156,6 +190,7 @@ export function ResultsModal({
     transform: [{ scale: badgeScale.value * badgeGlow.value }],
   }));
 
+  const categoryMeta = getCategoryMeta(category);
   const rankStyle = getRankStyle(score);
   const emojiList = results.map(outcomeToEmoji);
   const emojiRow = emojiList.join('');
@@ -167,7 +202,7 @@ export function ResultsModal({
       : '—';
 
   const handleShare = async () => {
-    const shareText = `Chart Duel Daily ⚡ [${themeTitle}]\nScore: ${score} (${rankStyle.label})\n${emojiRow}\nPlay at: https://chartduel.com`;
+    const shareText = `Chart Duel Daily ⚡ [${categoryMeta.label}]\nScore: ${score} (${rankStyle.label})\n${emojiRow}\nPlay at: https://chartduel.com`;
 
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
@@ -194,13 +229,19 @@ export function ResultsModal({
             contentContainerClassName="p-5 gap-4"
             showsVerticalScrollIndicator={false}>
             {/* Header */}
-            <View className="items-center">
+            <View className="items-center gap-1.5">
               <Text className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-400">
                 Daily Duel Complete • {playDate}
               </Text>
-              <Text className="mt-0.5 text-center text-sm font-semibold text-slate-400">
-                {themeTitle}
+              <Text className="text-center text-sm font-extrabold text-white">
+                Category: {categoryMeta.label}
               </Text>
+              <View className="flex-row items-center gap-1.5 rounded-full border border-slate-700 bg-[#111827] px-3 py-1">
+                <Lock size={11} color="#94A3B8" />
+                <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                  1 Run Per Category/Day • Locked Until Tomorrow
+                </Text>
+              </View>
             </View>
 
             {/* Large Animated Rank Badge */}
@@ -258,18 +299,21 @@ export function ResultsModal({
               </View>
             </View>
 
-            {/* 10-Emoji Timeline Row */}
+            {/* 10-Emoji Timeline Row (Tappable to inspect card) */}
             <View className="rounded-2xl border border-[#1E293B] bg-[#111827] p-3.5">
               <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">
-                Deck Timeline
+                Deck Timeline • Tap a Card to Inspect
               </Text>
               <View className="flex-row flex-wrap items-center justify-center gap-1.5">
                 {emojiList.map((emoji, index) => (
-                  <View
+                  <Pressable
                     key={index}
-                    className="h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B] bg-[#090D16]">
+                    accessibilityRole="button"
+                    accessibilityLabel={`Inspect card ${index + 1}`}
+                    onPress={() => onInspectCard(index)}
+                    className="h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B] bg-[#090D16] hover:border-slate-500 active:scale-95">
                     <Text className="text-base">{emoji}</Text>
-                  </View>
+                  </Pressable>
                 ))}
               </View>
             </View>
@@ -284,7 +328,7 @@ export function ResultsModal({
               </View>
             )}
 
-            {/* Primary Share Button + Secondary Actions */}
+            {/* Primary Share Button + Inspect / Home Actions */}
             <View className="gap-2.5">
               <Pressable
                 accessibilityRole="button"
@@ -299,16 +343,18 @@ export function ResultsModal({
               <View className="flex-row gap-2.5">
                 <Pressable
                   accessibilityRole="button"
-                  onPress={onReplay}
-                  className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border border-[#1E293B] bg-[#111827] py-3 hover:bg-[#1E293B]">
-                  <RotateCcw size={15} color="#E2E8F0" />
-                  <Text className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                    Play Again
+                  accessibilityLabel="Inspect Cards"
+                  onPress={() => onInspectCard(0)}
+                  className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border border-sky-400/35 bg-sky-500/15 py-3 hover:bg-sky-500/25">
+                  <Eye size={15} color="#7DD3FC" />
+                  <Text className="text-xs font-extrabold uppercase tracking-wider text-sky-200">
+                    Inspect Cards
                   </Text>
                 </Pressable>
 
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityLabel="Home"
                   onPress={onHome}
                   className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border border-[#1E293B] bg-[#111827] py-3 hover:bg-[#1E293B]">
                   <Home size={15} color="#E2E8F0" />
@@ -318,6 +364,111 @@ export function ResultsModal({
                 </Pressable>
               </View>
             </View>
+
+            {/* Switch Daily Category */}
+            <View className="rounded-2xl border border-[#1E293B] bg-[#111827] p-3">
+              <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                Switch Today&apos;s Category
+              </Text>
+              <View className="flex-row gap-1.5">
+                {DUEL_CATEGORIES.map((cat) => {
+                  const isCurrent = cat.id === category;
+                  const isDone = Boolean(completedCategories[cat.id]);
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Switch to ${cat.label} category`}
+                      disabled={isCurrent}
+                      onPress={() => onSelectCategory(cat.id)}
+                      className={`flex-1 flex-row items-center justify-center gap-1 rounded-xl border py-2 ${
+                        isCurrent
+                          ? 'border-emerald-400/60 bg-emerald-500/20'
+                          : 'border-[#1E293B] bg-[#090D16] hover:border-slate-500'
+                      }`}>
+                      {isDone && <CheckCircle2 size={11} color="#4ADE80" />}
+                      <Text
+                        className={`text-[11px] font-extrabold ${
+                          isCurrent ? 'text-emerald-200' : 'text-slate-300'
+                        }`}>
+                        {cat.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Round-by-Round Breakdown */}
+            {matchups.length > 0 && (
+              <View className="gap-2">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                    Round-by-Round Breakdown
+                  </Text>
+                  <Text className="text-[11px] font-medium text-slate-500">Tap row to inspect</Text>
+                </View>
+
+                {matchups.map((matchup, idx) => {
+                  const outcome = results[idx] ?? 'wrong';
+                  const guess = guesses[idx];
+                  const pts = pointsByCard[idx];
+                  const timeMs = answerTimesMs[idx];
+                  const isTie = matchup.track_a.popularity === matchup.track_b.popularity;
+                  const answerLabel = isTie
+                    ? 'TIE'
+                    : matchup.correct_direction === 'UP'
+                      ? 'HIGHER'
+                      : 'LOWER';
+
+                  return (
+                    <Pressable
+                      key={matchup.card_index}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Inspect round ${idx + 1}: ${matchup.track_a.title} vs ${matchup.track_b.title}`}
+                      onPress={() => onInspectCard(idx)}
+                      className="flex-row items-center justify-between gap-2 rounded-2xl border border-[#1E293B] bg-[#111827] px-3.5 py-2.5 hover:border-slate-600 active:scale-[0.99]">
+                      <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+                        <View className="items-center justify-center">
+                          {outcome === 'correct' ? (
+                            <CheckCircle2 size={18} color="#34D399" />
+                          ) : outcome === 'timeout' ? (
+                            <Clock size={18} color="#FB923C" />
+                          ) : (
+                            <XCircle size={18} color="#FB7185" />
+                          )}
+                        </View>
+
+                        <View className="min-w-0 flex-1">
+                          <Text className="text-xs font-bold text-white" numberOfLines={1}>
+                            #{idx + 1} {matchup.track_a.title} ({matchup.track_a.popularity}) vs{' '}
+                            {matchup.track_b.title} ({matchup.track_b.popularity})
+                          </Text>
+                          <Text className="mt-0.5 text-[11px] text-slate-400" numberOfLines={1}>
+                            {formatGuessLabel(guess, outcome)} • Ans: {answerLabel}
+                            {typeof timeMs === 'number' ? ` • ${(timeMs / 1000).toFixed(2)}s` : ''}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View className="flex-row items-center gap-1.5">
+                        <Text
+                          className={`text-xs font-extrabold ${
+                            outcome === 'correct' ? 'text-emerald-300' : 'text-rose-300'
+                          }`}>
+                          {outcome === 'correct'
+                            ? typeof pts === 'number'
+                              ? `+${pts}`
+                              : 'Hit'
+                            : '0'}
+                        </Text>
+                        <ChevronRight size={14} color="#64748B" />
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
 
             {/* Mobile App Teaser Card */}
             <View className="rounded-2xl border border-violet-500/30 bg-violet-950/25 p-3.5">

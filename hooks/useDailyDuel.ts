@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
-  clearDailyDuelState,
   loadDailyDuelState,
   saveDailyDuelState,
+  type DuelGuess,
   type DuelOutcome,
 } from '../services/storage';
 import {
-  FALLBACK_DAILY_CLASH,
+  DEFAULT_CATEGORY,
   fetchDailyClash,
   getLocalIsoDate,
   type DailyClash,
-  type Direction,
+  type DailyClashSource,
+  type DuelCategory,
   type Matchup,
 } from '../services/supabase';
 
+export type { DuelGuess };
 export type DuelStatus = 'idle' | 'playing' | 'feedback' | 'completed';
-export type DuelGuess = Direction | 'TIMEOUT';
 
-export const CARD_DURATION_MS = 5000;
+export const CARD_DURATION_MS = 10000;
+export const DANGER_TIME_MS = 3000;
 export const TIMER_TICK_MS = 50;
 export const FEEDBACK_DURATION_MS = 400;
 export const MAX_SCORE = 10000;
@@ -36,35 +38,51 @@ export interface FeedbackSnapshot {
 }
 
 export interface UseDailyDuelReturn {
-  clash: DailyClash;
+  category: DuelCategory;
+  clash: DailyClash | null;
   matchups: Matchup[];
   currentMatchup: Matchup | null;
   currentCardIndex: number;
   score: number;
   comboMultiplier: number;
   results: DuelOutcome[];
+  guesses: DuelGuess[];
+  pointsByCard: (number | null)[];
   answerTimesMs: number[];
   remainingMs: number;
   status: DuelStatus;
-  dataSource: 'supabase' | 'fallback';
+  dataSource: DailyClashSource;
   isHydrated: boolean;
+  loadError: string | null;
   lastFeedback: FeedbackSnapshot | null;
   startDuel: () => void;
   submitGuess: (guess: DuelGuess) => void;
-  resetDuel: () => void;
+  retryLoad: () => void;
 }
 
-export function useDailyDuel(): UseDailyDuelReturn {
+function inferGuessFromOutcome(matchup: Matchup, outcome: DuelOutcome): DuelGuess {
+  if (outcome === 'timeout') return 'TIMEOUT';
+  if (outcome === 'correct') return matchup.correct_direction;
+  return matchup.correct_direction === 'UP' ? 'DOWN' : 'UP';
+}
+
+export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDailyDuelReturn {
   const todayDate = useMemo(() => getLocalIsoDate(), []);
 
-  const [clash, setClash] = useState<DailyClash>(FALLBACK_DAILY_CLASH);
-  const [dataSource, setDataSource] = useState<'supabase' | 'fallback'>('fallback');
-  const [isHydrated, setIsHydrated] = useState(false);
+  const [clash, setClash] = useState<DailyClash | null>(null);
+  const [dataSource, setDataSource] = useState<DailyClashSource>('spotify-hybrid');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
+  const targetHydrationKey = `${category}:${reloadNonce}`;
+  const isHydrated = hydratedKey === targetHydrationKey;
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [score, setScore] = useState(0);
   const [comboMultiplier, setComboMultiplier] = useState(INITIAL_COMBO);
   const [results, setResults] = useState<DuelOutcome[]>([]);
+  const [guesses, setGuesses] = useState<DuelGuess[]>([]);
+  const [pointsByCard, setPointsByCard] = useState<(number | null)[]>([]);
   const [answerTimesMs, setAnswerTimesMs] = useState<number[]>([]);
   const [remainingMs, setRemainingMs] = useState(CARD_DURATION_MS);
   const [status, setStatus] = useState<DuelStatus>('idle');
@@ -75,10 +93,13 @@ export function useDailyDuel(): UseDailyDuelReturn {
   const scoreRef = useRef(score);
   const comboRef = useRef(comboMultiplier);
   const resultsRef = useRef(results);
+  const guessesRef = useRef(guesses);
+  const pointsByCardRef = useRef(pointsByCard);
   const answerTimesRef = useRef(answerTimesMs);
   const remainingMsRef = useRef(remainingMs);
-  const matchupsRef = useRef<Matchup[]>(clash.matchups);
+  const matchupsRef = useRef<Matchup[]>(clash?.matchups ?? []);
   const playDateRef = useRef<string>(todayDate);
+  const categoryRef = useRef<DuelCategory>(category);
   const feedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittingRef = useRef(false);
 
@@ -87,10 +108,13 @@ export function useDailyDuel(): UseDailyDuelReturn {
   scoreRef.current = score;
   comboRef.current = comboMultiplier;
   resultsRef.current = results;
+  guessesRef.current = guesses;
+  pointsByCardRef.current = pointsByCard;
   answerTimesRef.current = answerTimesMs;
   remainingMsRef.current = remainingMs;
-  matchupsRef.current = clash.matchups;
+  matchupsRef.current = clash?.matchups ?? [];
   playDateRef.current = todayDate;
+  categoryRef.current = category;
 
   const clearFeedbackTimeout = useCallback(() => {
     if (feedbackTimeoutRef.current !== null) {
@@ -99,26 +123,52 @@ export function useDailyDuel(): UseDailyDuelReturn {
     }
   }, []);
 
-  // Load today's clash from Supabase (or offline fallback) and restore saved daily progress
+  // Load today's randomized clash for the selected category and restore saved daily progress
   useEffect(() => {
     let active = true;
 
+    clearFeedbackTimeout();
+    submittingRef.current = false;
+
     async function init() {
-      const { clash: fetchedClash, source } = await fetchDailyClash(todayDate);
+      const { clash: fetchedClash, source, error } = await fetchDailyClash(todayDate, category);
       if (!active) return;
 
+      setDataSource(source);
+      setLastFeedback(null);
+
+      if (!fetchedClash || fetchedClash.matchups.length === 0) {
+        setClash(null);
+        setLoadError(error ?? 'Could not load today’s live track deck.');
+        setStatus('idle');
+        setHydratedKey(targetHydrationKey);
+        return;
+      }
+
       const matchups = fetchedClash.matchups;
-      const saved = loadDailyDuelState(todayDate);
+      const saved = loadDailyDuelState(todayDate, category);
 
       setClash(fetchedClash);
-      setDataSource(source);
+      setLoadError(null);
 
       if (saved && matchups.length > 0) {
         const clampedIndex = Math.min(saved.currentCardIndex, matchups.length - 1);
+        const restoredResults = saved.results.slice(0, matchups.length);
+        const restoredGuesses = restoredResults.map(
+          (outcome, idx) => saved.guesses[idx] ?? inferGuessFromOutcome(matchups[idx], outcome)
+        );
+        const restoredPoints = restoredResults.map((outcome, idx) => {
+          const savedPts = saved.pointsByCard[idx];
+          if (typeof savedPts === 'number') return savedPts;
+          return outcome === 'correct' ? null : 0;
+        });
+
         setCurrentCardIndex(clampedIndex);
         setScore(saved.score);
         setComboMultiplier(saved.comboMultiplier);
-        setResults(saved.results.slice(0, matchups.length));
+        setResults(restoredResults);
+        setGuesses(restoredGuesses);
+        setPointsByCard(restoredPoints);
         setAnswerTimesMs(saved.answerTimesMs.slice(0, matchups.length));
         setRemainingMs(saved.completed ? 0 : CARD_DURATION_MS);
         setStatus(saved.completed ? 'completed' : 'idle');
@@ -127,12 +177,14 @@ export function useDailyDuel(): UseDailyDuelReturn {
         setScore(0);
         setComboMultiplier(INITIAL_COMBO);
         setResults([]);
+        setGuesses([]);
+        setPointsByCard([]);
         setAnswerTimesMs([]);
         setRemainingMs(CARD_DURATION_MS);
         setStatus('idle');
       }
 
-      setIsHydrated(true);
+      setHydratedKey(targetHydrationKey);
     }
 
     init();
@@ -141,7 +193,7 @@ export function useDailyDuel(): UseDailyDuelReturn {
       active = false;
       clearFeedbackTimeout();
     };
-  }, [clearFeedbackTimeout, todayDate]);
+  }, [category, clearFeedbackTimeout, targetHydrationKey, todayDate]);
 
   const submitGuess = useCallback(
     (guess: DuelGuess) => {
@@ -181,11 +233,15 @@ export function useDailyDuel(): UseDailyDuelReturn {
       }
 
       const nextResults = [...resultsRef.current, outcome];
+      const nextGuesses = [...guessesRef.current, guess];
+      const nextPointsByCard = [...pointsByCardRef.current, pointsAwarded];
       const nextAnswerTimesMs = [...answerTimesRef.current, elapsedMs];
 
       setScore(nextScore);
       setComboMultiplier(nextCombo);
       setResults(nextResults);
+      setGuesses(nextGuesses);
+      setPointsByCard(nextPointsByCard);
       setAnswerTimesMs(nextAnswerTimesMs);
       setLastFeedback({
         cardIndex: cardIdx,
@@ -205,10 +261,13 @@ export function useDailyDuel(): UseDailyDuelReturn {
 
         saveDailyDuelState({
           playDate: playDateRef.current,
+          category: categoryRef.current,
           currentCardIndex: persistedCardIndex,
           score: nextScore,
           comboMultiplier: nextCombo,
           results: nextResults,
+          guesses: nextGuesses,
+          pointsByCard: nextPointsByCard,
           answerTimesMs: nextAnswerTimesMs,
           completed: isCompleted,
           updatedAt: new Date().toISOString(),
@@ -232,7 +291,7 @@ export function useDailyDuel(): UseDailyDuelReturn {
 
   // 50ms countdown timer while playing
   useEffect(() => {
-    if (status !== 'playing') return;
+    if (!isHydrated || status !== 'playing') return;
 
     const intervalId = setInterval(() => {
       const next = Math.max(0, remainingMsRef.current - TIMER_TICK_MS);
@@ -245,51 +304,46 @@ export function useDailyDuel(): UseDailyDuelReturn {
     }, TIMER_TICK_MS);
 
     return () => clearInterval(intervalId);
-  }, [status, currentCardIndex, submitGuess]);
+  }, [isHydrated, status, currentCardIndex, submitGuess]);
 
   const startDuel = useCallback(() => {
-    if (statusRef.current !== 'idle' || clash.matchups.length === 0) return;
+    const matchups = matchupsRef.current;
+    if (statusRef.current !== 'idle' || matchups.length === 0) return;
     submittingRef.current = false;
     setLastFeedback(null);
     setRemainingMs(CARD_DURATION_MS);
     setStatus('playing');
-  }, [clash.matchups.length]);
+  }, []);
 
-  const resetDuel = useCallback(() => {
-    clearFeedbackTimeout();
-    submittingRef.current = false;
-    clearDailyDuelState(playDateRef.current);
-    setCurrentCardIndex(0);
-    setScore(0);
-    setComboMultiplier(INITIAL_COMBO);
-    setResults([]);
-    setAnswerTimesMs([]);
-    setRemainingMs(CARD_DURATION_MS);
-    setLastFeedback(null);
-    setStatus('playing');
-  }, [clearFeedbackTimeout]);
+  const retryLoad = useCallback(() => {
+    setLoadError(null);
+    setReloadNonce((n) => n + 1);
+  }, []);
 
+  const matchups = clash?.matchups ?? [];
   const currentMatchup =
-    clash.matchups.length > 0
-      ? clash.matchups[Math.min(currentCardIndex, clash.matchups.length - 1)] ?? null
-      : null;
+    matchups.length > 0 ? (matchups[Math.min(currentCardIndex, matchups.length - 1)] ?? null) : null;
 
   return {
+    category,
     clash,
-    matchups: clash.matchups,
+    matchups,
     currentMatchup,
     currentCardIndex,
     score,
     comboMultiplier,
     results,
+    guesses,
+    pointsByCard,
     answerTimesMs,
     remainingMs,
     status,
     dataSource,
     isHydrated,
+    loadError,
     lastFeedback,
     startDuel,
     submitGuess,
-    resetDuel,
+    retryLoad,
   };
 }

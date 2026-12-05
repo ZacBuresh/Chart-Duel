@@ -27,9 +27,10 @@ export function HowToPlayModal({ visible, onClose }: HowToPlayModalProps) {
 
           <View className="gap-3">
             <Text className="text-sm leading-5 text-slate-300">
-              Each Daily Clash pits{' '}
-              <Text className="font-bold text-white">10 head-to-head track matchups</Text> against
-              each other using Spotify-style popularity scores (0–100).
+              Play <Text className="font-bold text-white">4 daily categories</Text> (General, Pop,
+              Rap, and Rock) — each with{' '}
+              <Text className="font-bold text-white">10 head-to-head track matchups</Text> ranked
+              by Spotify-style popularity scores (0–100).
             </Text>
 
             <View className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-3.5">
@@ -57,18 +58,19 @@ export function HowToPlayModal({ visible, onClose }: HowToPlayModalProps) {
                 <Clock size={16} color="#FBBF24" />
                 <Zap size={16} color="#FBBF24" />
                 <Text className="text-sm font-bold text-amber-300">
-                  5-Second Speed &amp; Combo Scoring
+                  10-Second Speed &amp; Combo Scoring
                 </Text>
               </View>
               <Text className="mt-1 text-xs text-slate-300">
-                Answer within 5.0s for a higher speed bonus. Consecutive hits boost your combo
+                Answer within 10.0s for a higher speed bonus. Consecutive hits boost your combo
                 from 1.0x up to 1.5x; misses or timeouts reset combo to 0.5x. Max score: 10,000.
               </Text>
             </View>
 
-            <Text className="text-xs text-slate-400">
-              Desktop shortcuts: press Enter or Space to start, and ↑ / W (HIGHER) or ↓ / S
-              (LOWER) during a duel. Progress is saved automatically in your browser.
+            <Text className="text-xs leading-5 text-slate-400">
+              One official run per category each day — once completed, that category locks with no
+              replays, and you can inspect every matchup card anytime. Desktop shortcuts: ↑ / W
+              (HIGHER), ↓ / S (LOWER), and ← / → to browse completed cards.
             </Text>
           </View>
 

@@ -1,7 +1,16 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Linking, Pressable, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { CheckCircle2, Clock, Disc3, HelpCircle, XCircle } from 'lucide-react-native';
+import {
+  CheckCircle2,
+  Clock,
+  Disc3,
+  ExternalLink,
+  HelpCircle,
+  Pause,
+  Play,
+  XCircle,
+} from 'lucide-react-native';
 
 import type { DuelOutcome } from '../../../services/storage';
 import type { Track } from '../../../services/supabase';
@@ -11,7 +20,18 @@ interface TrackCardProps {
   track: Track;
   revealed: boolean;
   outcome?: DuelOutcome | null;
-  pointsAwarded?: number;
+  pointsAwarded?: number | null;
+  isPlayingSnippet?: boolean;
+  snippetProgress?: number;
+  onToggleSnippet?: () => void;
+}
+
+function formatDuration(durationMs?: number): string | null {
+  if (!durationMs || !Number.isFinite(durationMs) || durationMs <= 0) return null;
+  const totalSeconds = Math.round(durationMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
 export function TrackCard({
@@ -20,6 +40,9 @@ export function TrackCard({
   revealed,
   outcome = null,
   pointsAwarded = 0,
+  isPlayingSnippet = false,
+  snippetProgress = 0,
+  onToggleSnippet,
 }: TrackCardProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const imageFailed = failedUrl === track.album_art_url;
@@ -29,6 +52,11 @@ export function TrackCard({
   const isFeedbackChallenger = !isAnchor && revealed;
   const isCorrect = outcome === 'correct';
   const isTimeout = outcome === 'timeout';
+  const hasSnippet = Boolean(track.preview_url && onToggleSnippet);
+  const durationLabel = formatDuration(track.duration_ms);
+
+  const metaParts = [track.album_name, track.release_year, durationLabel].filter(Boolean);
+  const metaLine = metaParts.join(' • ');
 
   const cardSurfaceClass = isFeedbackChallenger
     ? isCorrect
@@ -52,18 +80,32 @@ export function TrackCard({
         ? 'text-emerald-200'
         : 'text-rose-200';
 
+  const handleOpenSpotify = () => {
+    if (!track.spotify_url) return;
+    void Linking.openURL(track.spotify_url).catch(() => {
+      // Ignore link failures
+    });
+  };
+
   return (
     <View className={`rounded-3xl border p-4 ${cardSurfaceClass}`}>
       {/* Card Label + Feedback Status */}
       <View className="mb-3 flex-row items-center justify-between gap-2">
-        <Text
-          className={`text-[11px] font-extrabold uppercase tracking-widest ${
-            isAnchor ? 'text-violet-300' : 'text-amber-300'
-          }`}>
-          {isAnchor ? 'Anchor Track' : 'Challenger Track'}
-        </Text>
+        <View className="flex-row items-center gap-2">
+          <Text
+            className={`text-[11px] font-extrabold uppercase tracking-widest ${
+              isAnchor ? 'text-violet-300' : 'text-amber-300'
+            }`}>
+            {isAnchor ? 'Anchor Track' : 'Challenger Track'}
+          </Text>
+          {track.explicit && (
+            <View className="rounded bg-slate-700/80 px-1.5 py-0.5">
+              <Text className="text-[9px] font-black text-slate-200">E</Text>
+            </View>
+          )}
+        </View>
 
-        {isFeedbackChallenger && (
+        {isFeedbackChallenger ? (
           <View className="flex-row items-center gap-1">
             {isCorrect ? (
               <CheckCircle2 size={15} color="#34D399" />
@@ -76,10 +118,25 @@ export function TrackCard({
               className={`text-xs font-extrabold uppercase tracking-wider ${
                 isCorrect ? 'text-emerald-300' : 'text-rose-300'
               }`}>
-              {isCorrect ? `+${pointsAwarded} PTS` : isTimeout ? 'Timed Out' : 'Wrong'}
+              {isCorrect
+                ? pointsAwarded !== null
+                  ? `+${pointsAwarded} PTS`
+                  : 'Correct'
+                : isTimeout
+                  ? 'Timed Out'
+                  : 'Wrong'}
             </Text>
           </View>
-        )}
+        ) : showScore && track.spotify_url ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`Open ${track.title} on Spotify`}
+            onPress={handleOpenSpotify}
+            className="flex-row items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 hover:bg-emerald-500/20">
+            <Text className="text-[10px] font-bold text-emerald-300">Spotify</Text>
+            <ExternalLink size={10} color="#6EE7B7" />
+          </Pressable>
+        ) : null}
       </View>
 
       {/* Album Art + Track Details */}
@@ -103,18 +160,63 @@ export function TrackCard({
           <Text className="text-lg font-black leading-tight text-white" numberOfLines={2}>
             {track.title}
           </Text>
-          <Text className="mt-0.5 text-sm font-medium text-slate-400" numberOfLines={1}>
+          <Text className="mt-0.5 text-sm font-medium text-slate-300" numberOfLines={1}>
             {track.artist}
           </Text>
-
-          {/* Popularity Badge */}
-          <View
-            className={`mt-2.5 flex-row items-center self-start gap-1.5 rounded-full border px-3 py-1 ${badgeContainerClass}`}>
-            {!showScore && <HelpCircle size={13} color="#FCD34D" />}
-            <Text className={`text-xs font-extrabold tracking-wide ${badgeTextClass}`}>
-              {showScore ? `Popularity: ${track.popularity}/100` : 'Popularity: ???'}
+          {metaLine.length > 0 && (
+            <Text className="mt-0.5 text-[11px] font-medium text-slate-500" numberOfLines={1}>
+              {metaLine}
             </Text>
+          )}
+
+          {/* Popularity Badge + Snippet Player Pill */}
+          <View className="mt-2.5 flex-row flex-wrap items-center gap-2">
+            <View
+              className={`flex-row items-center gap-1.5 rounded-full border px-3 py-1 ${badgeContainerClass}`}>
+              {!showScore && <HelpCircle size={13} color="#FCD34D" />}
+              <Text className={`text-xs font-extrabold tracking-wide ${badgeTextClass}`}>
+                {showScore ? `Popularity: ${track.popularity}/100` : 'Popularity: ???'}
+              </Text>
+            </View>
+
+            {hasSnippet && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isPlayingSnippet
+                    ? `Pause ${track.title} preview`
+                    : `Play ${track.title} preview`
+                }
+                onPress={onToggleSnippet}
+                className={`flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 ${
+                  isPlayingSnippet
+                    ? 'border-emerald-400/60 bg-emerald-500/20'
+                    : 'border-slate-700 bg-[#090D16] hover:border-slate-500'
+                }`}>
+                {isPlayingSnippet ? (
+                  <Pause size={11} color="#4ADE80" fill="#4ADE80" />
+                ) : (
+                  <Play size={11} color="#CBD5E1" fill="#CBD5E1" />
+                )}
+                <Text
+                  className={`text-[11px] font-extrabold ${
+                    isPlayingSnippet ? 'text-emerald-200' : 'text-slate-300'
+                  }`}>
+                  {isPlayingSnippet ? 'Playing' : 'Snippet'}
+                </Text>
+              </Pressable>
+            )}
           </View>
+
+          {/* Subtle Snippet Progress Bar when playing */}
+          {isPlayingSnippet && (
+            <View className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[#1E293B]">
+              <View
+                className="h-full rounded-full bg-emerald-400"
+                style={{ width: `${Math.round(snippetProgress * 100)}%` }}
+              />
+            </View>
+          )}
         </View>
       </View>
     </View>

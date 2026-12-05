@@ -1,0 +1,97 @@
+export type Direction = 'UP' | 'DOWN';
+export type DuelCategory = 'general' | 'pop' | 'rap' | 'rock';
+export type PopularitySource = 'spotify' | 'deezer' | 'hybrid';
+
+export interface CategoryMeta {
+  id: DuelCategory;
+  label: string;
+  subtitle: string;
+  accentColor: string;
+}
+
+export const DEFAULT_CATEGORY: DuelCategory = 'general';
+
+export const DUEL_CATEGORIES: readonly CategoryMeta[] = [
+  {
+    id: 'general',
+    label: 'General',
+    subtitle: 'All-genre chart hits',
+    accentColor: '#22C55E',
+  },
+  {
+    id: 'pop',
+    label: 'Pop',
+    subtitle: 'Chart-topping pop anthems',
+    accentColor: '#F472B6',
+  },
+  {
+    id: 'rap',
+    label: 'Rap',
+    subtitle: 'Hip-hop & rap heavyweights',
+    accentColor: '#F59E0B',
+  },
+  {
+    id: 'rock',
+    label: 'Rock',
+    subtitle: 'Iconic rock classics & anthems',
+    accentColor: '#38BDF8',
+  },
+] as const;
+
+export function parseDuelCategory(value?: string | string[] | null): DuelCategory {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const normalized = raw?.trim().toLowerCase();
+  if (
+    normalized === 'general' ||
+    normalized === 'pop' ||
+    normalized === 'rap' ||
+    normalized === 'rock'
+  ) {
+    return normalized;
+  }
+  return DEFAULT_CATEGORY;
+}
+
+export function getCategoryMeta(category: DuelCategory): CategoryMeta {
+  return DUEL_CATEGORIES.find((item) => item.id === category) ?? DUEL_CATEGORIES[0];
+}
+
+export function getLocalIsoDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export interface Track {
+  id: string;
+  spotify_id: string;
+  title: string;
+  artist: string;
+  album_art_url: string;
+  popularity: number;
+  album_name?: string;
+  release_year?: string;
+  duration_ms?: number;
+  explicit?: boolean;
+  preview_url?: string | null;
+  spotify_url?: string | null;
+  isrc?: string | null;
+  popularity_source?: PopularitySource;
+}
+
+export interface Matchup {
+  card_index: number;
+  track_a: Track;
+  track_b: Track;
+  correct_direction: Direction;
+}
+
+export interface DailyClash {
+  id: string;
+  play_date: string;
+  category: DuelCategory;
+  theme_title: string;
+  matchups: Matchup[];
+}

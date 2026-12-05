@@ -1,11 +1,23 @@
+import {
+  DEFAULT_CATEGORY,
+  DUEL_CATEGORIES,
+  parseDuelCategory,
+  type Direction,
+  type DuelCategory,
+} from './supabase';
+
 export type DuelOutcome = 'correct' | 'wrong' | 'timeout';
+export type DuelGuess = Direction | 'TIMEOUT';
 
 export interface PersistedDailyDuelState {
   playDate: string;
+  category: DuelCategory;
   currentCardIndex: number;
   score: number;
   comboMultiplier: number;
   results: DuelOutcome[];
+  guesses: DuelGuess[];
+  pointsByCard: (number | null)[];
   answerTimesMs: number[];
   completed: boolean;
   updatedAt: string;
@@ -22,7 +34,14 @@ function getBrowserLocalStorage(): Storage | null {
   }
 }
 
-export function getDailyDuelStorageKey(playDate: string): string {
+export function getDailyDuelStorageKey(
+  playDate: string,
+  category: DuelCategory = DEFAULT_CATEGORY
+): string {
+  return `${DAILY_DUEL_KEY_PREFIX}${playDate}_${category}`;
+}
+
+function getLegacyDailyDuelStorageKey(playDate: string): string {
   return `${DAILY_DUEL_KEY_PREFIX}${playDate}`;
 }
 
@@ -65,10 +84,21 @@ function isValidOutcome(value: unknown): value is DuelOutcome {
   return value === 'correct' || value === 'wrong' || value === 'timeout';
 }
 
-export function loadDailyDuelState(playDate: string): PersistedDailyDuelState | null {
-  const parsed = getStorageItem<Partial<PersistedDailyDuelState>>(
-    getDailyDuelStorageKey(playDate)
-  );
+function isValidGuess(value: unknown): value is DuelGuess {
+  return value === 'UP' || value === 'DOWN' || value === 'TIMEOUT';
+}
+
+export function loadDailyDuelState(
+  playDate: string,
+  category: DuelCategory = DEFAULT_CATEGORY
+): PersistedDailyDuelState | null {
+  const parsed =
+    getStorageItem<Partial<PersistedDailyDuelState>>(
+      getDailyDuelStorageKey(playDate, category)
+    ) ??
+    (category === DEFAULT_CATEGORY
+      ? getStorageItem<Partial<PersistedDailyDuelState>>(getLegacyDailyDuelStorageKey(playDate))
+      : null);
   if (!parsed || typeof parsed !== 'object') return null;
 
   if (
@@ -94,22 +124,53 @@ export function loadDailyDuelState(playDate: string): PersistedDailyDuelState | 
       )
     : [];
 
+  const guesses = Array.isArray(parsed.guesses) ? parsed.guesses.filter(isValidGuess) : [];
+
+  const pointsByCard = Array.isArray(parsed.pointsByCard)
+    ? parsed.pointsByCard.map((pts) =>
+        typeof pts === 'number' && Number.isFinite(pts) && pts >= 0 ? pts : null
+      )
+    : [];
+
   return {
     playDate: parsed.playDate,
+    category: parseDuelCategory(parsed.category ?? category),
     currentCardIndex: parsed.currentCardIndex,
     score: Math.min(10000, parsed.score),
     comboMultiplier: Math.max(0.5, Math.min(1.5, parsed.comboMultiplier)),
     results: parsed.results,
+    guesses,
+    pointsByCard,
     answerTimesMs,
     completed: parsed.completed,
     updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
   };
 }
 
-export function saveDailyDuelState(state: PersistedDailyDuelState): void {
-  setStorageItem(getDailyDuelStorageKey(state.playDate), state);
+export function loadAllDailyDuelStates(
+  playDate: string
+): Record<DuelCategory, PersistedDailyDuelState | null> {
+  const states = {} as Record<DuelCategory, PersistedDailyDuelState | null>;
+  for (const meta of DUEL_CATEGORIES) {
+    states[meta.id] = loadDailyDuelState(playDate, meta.id);
+  }
+  return states;
 }
 
-export function clearDailyDuelState(playDate: string): void {
-  removeStorageItem(getDailyDuelStorageKey(playDate));
+export function saveDailyDuelState(state: PersistedDailyDuelState): void {
+  setStorageItem(getDailyDuelStorageKey(state.playDate, state.category), state);
+}
+
+export function clearDailyDuelState(
+  playDate: string,
+  category: DuelCategory = DEFAULT_CATEGORY
+): void {
+  removeStorageItem(getDailyDuelStorageKey(playDate, category));
+}
+
+export function clearAllDailyDuelStates(playDate: string): void {
+  for (const meta of DUEL_CATEGORIES) {
+    removeStorageItem(getDailyDuelStorageKey(playDate, meta.id));
+  }
+  removeStorageItem(getLegacyDailyDuelStorageKey(playDate));
 }

@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  RotateCcw,
   Trophy,
   XCircle,
   Zap,
@@ -21,7 +20,6 @@ interface ResultsViewProps {
   comboMultiplier: number;
   results: DuelOutcome[];
   matchups: Matchup[];
-  onReplay: () => void;
 }
 
 function getRankTitle(score: number): string {
@@ -39,7 +37,6 @@ export function ResultsView({
   comboMultiplier,
   results,
   matchups,
-  onReplay,
 }: ResultsViewProps) {
   const [copied, setCopied] = useState(false);
 
@@ -164,16 +161,6 @@ export function ResultsView({
           {copied ? <Check size={18} color="#C4B5FD" /> : <Copy size={18} color="#C4B5FD" />}
           <Text className="text-sm font-extrabold uppercase tracking-wider text-violet-200">
             {copied ? 'Copied Scorecard!' : 'Share Result'}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={onReplay}
-          className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl bg-white py-3.5 hover:bg-slate-200">
-          <RotateCcw size={18} color="#09090F" />
-          <Text className="text-sm font-extrabold uppercase tracking-wider text-[#09090F]">
-            Play Again
           </Text>
         </Pressable>
       </View>
