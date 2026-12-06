@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as Sentry from '@sentry/react-native';
 
-import { captureAppError } from '../services/monitoring';
 import {
+  captureAppError,
+  trackDailyDuelCompleted,
+  trackDailyDuelStarted,
+} from '../services/monitoring';
+import {
+  loadAllDailyDuelStates,
   loadDailyDuelState,
   saveDailyDuelState,
   type DuelGuess,
@@ -9,9 +15,11 @@ import {
 } from '../services/storage';
 import {
   DEFAULT_CATEGORY,
+  DUEL_CATEGORIES,
   fetchDailyClash,
   getLocalIsoDate,
   type DailyClash,
+  type DailyClashErrorCode,
   type DailyClashSource,
   type DuelCategory,
   type Matchup,
@@ -55,6 +63,8 @@ export interface UseDailyDuelReturn {
   dataSource: DailyClashSource;
   isHydrated: boolean;
   loadError: string | null;
+  loadErrorCode: DailyClashErrorCode | null;
+  loadErrorStatus: number | null;
   lastFeedback: FeedbackSnapshot | null;
   startDuel: () => void;
   submitGuess: (guess: DuelGuess) => void;
@@ -73,6 +83,8 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
   const [clash, setClash] = useState<DailyClash | null>(null);
   const [dataSource, setDataSource] = useState<DailyClashSource>('spotify-hybrid');
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorCode, setLoadErrorCode] = useState<DailyClashErrorCode | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const targetHydrationKey = `${category}:${reloadNonce}`;
@@ -101,6 +113,7 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
   const matchupsRef = useRef<Matchup[]>(clash?.matchups ?? []);
   const playDateRef = useRef<string>(todayDate);
   const categoryRef = useRef<DuelCategory>(category);
+  const dataSourceRef = useRef<DailyClashSource>(dataSource);
   const feedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittingRef = useRef(false);
 
@@ -116,6 +129,7 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
   matchupsRef.current = clash?.matchups ?? [];
   playDateRef.current = todayDate;
   categoryRef.current = category;
+  dataSourceRef.current = dataSource;
 
   const clearFeedbackTimeout = useCallback(() => {
     if (feedbackTimeoutRef.current !== null) {
@@ -132,66 +146,108 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
     submittingRef.current = false;
 
     async function init() {
-      const { clash: fetchedClash, source, error } = await fetchDailyClash(todayDate, category);
-      if (!active) return;
+      await Sentry.startSpan(
+        {
+          name: 'duel.hydrate',
+          op: 'ui.load',
+          attributes: {
+            'duel.category': category,
+            'duel.is_reload': reloadNonce > 0,
+          },
+        },
+        async (span) => {
+          const {
+            clash: fetchedClash,
+            source,
+            error,
+            errorCode,
+            errorStatus,
+          } = await fetchDailyClash(todayDate, category);
+          if (!active) {
+            span.setAttribute('duel.cancelled', true);
+            return;
+          }
 
-      setDataSource(source);
-      setLastFeedback(null);
+          setDataSource(source);
+          setLastFeedback(null);
 
-      if (!fetchedClash || fetchedClash.matchups.length === 0) {
-        const message = error ?? 'Could not load today’s live track deck.';
-        captureAppError(new Error(message), {
-          category,
-          playDate: todayDate,
-          source,
-        });
-        setClash(null);
-        setLoadError(message);
-        setStatus('idle');
-        setHydratedKey(targetHydrationKey);
-        return;
-      }
+          if (!fetchedClash || fetchedClash.matchups.length === 0) {
+            const message = error ?? 'Could not load today’s live track deck.';
+            span.setAttributes({
+              'duel.source': source,
+              'duel.restored_state': 'error',
+              'duel.matchup_count': 0,
+            });
+            captureAppError(new Error(message), {
+              category,
+              playDate: todayDate,
+              source,
+            });
+            setClash(null);
+            setLoadError(message);
+            setLoadErrorCode(errorCode ?? 'empty');
+            setLoadErrorStatus(errorStatus ?? null);
+            setStatus('idle');
+            setHydratedKey(targetHydrationKey);
+            return;
+          }
 
-      const matchups = fetchedClash.matchups;
-      const saved = loadDailyDuelState(todayDate, category);
+          const matchups = fetchedClash.matchups;
+          const saved = loadDailyDuelState(todayDate, category);
 
-      setClash(fetchedClash);
-      setLoadError(null);
+          setClash(fetchedClash);
+          setLoadError(null);
+          setLoadErrorCode(null);
+          setLoadErrorStatus(null);
 
-      if (saved && matchups.length > 0) {
-        const clampedIndex = Math.min(saved.currentCardIndex, matchups.length - 1);
-        const restoredResults = saved.results.slice(0, matchups.length);
-        const restoredGuesses = restoredResults.map(
-          (outcome, idx) => saved.guesses[idx] ?? inferGuessFromOutcome(matchups[idx], outcome)
-        );
-        const restoredPoints = restoredResults.map((outcome, idx) => {
-          const savedPts = saved.pointsByCard[idx];
-          if (typeof savedPts === 'number') return savedPts;
-          return outcome === 'correct' ? null : 0;
-        });
+          let restoredState: 'completed' | 'in_progress' | 'fresh' = 'fresh';
 
-        setCurrentCardIndex(clampedIndex);
-        setScore(saved.score);
-        setComboMultiplier(saved.comboMultiplier);
-        setResults(restoredResults);
-        setGuesses(restoredGuesses);
-        setPointsByCard(restoredPoints);
-        setAnswerTimesMs(saved.answerTimesMs.slice(0, matchups.length));
-        setRemainingMs(saved.completed ? 0 : CARD_DURATION_MS);
-        setStatus(saved.completed ? 'completed' : 'idle');
-      } else {
-        setCurrentCardIndex(0);
-        setScore(0);
-        setComboMultiplier(INITIAL_COMBO);
-        setResults([]);
-        setGuesses([]);
-        setPointsByCard([]);
-        setAnswerTimesMs([]);
-        setRemainingMs(CARD_DURATION_MS);
-        setStatus('idle');
-      }
+          if (saved && matchups.length > 0) {
+            const clampedIndex = Math.min(saved.currentCardIndex, matchups.length - 1);
+            const restoredResults = saved.results.slice(0, matchups.length);
+            const restoredGuesses = restoredResults.map(
+              (outcome, idx) => saved.guesses[idx] ?? inferGuessFromOutcome(matchups[idx], outcome)
+            );
+            const restoredPoints = restoredResults.map((outcome, idx) => {
+              const savedPts = saved.pointsByCard[idx];
+              if (typeof savedPts === 'number') return savedPts;
+              return outcome === 'correct' ? null : 0;
+            });
 
-      setHydratedKey(targetHydrationKey);
+            setCurrentCardIndex(clampedIndex);
+            setScore(saved.score);
+            setComboMultiplier(saved.comboMultiplier);
+            setResults(restoredResults);
+            setGuesses(restoredGuesses);
+            setPointsByCard(restoredPoints);
+            setAnswerTimesMs(saved.answerTimesMs.slice(0, matchups.length));
+            setRemainingMs(saved.completed ? 0 : CARD_DURATION_MS);
+            setStatus(saved.completed ? 'completed' : 'idle');
+            restoredState = saved.completed
+              ? 'completed'
+              : restoredResults.length > 0
+                ? 'in_progress'
+                : 'fresh';
+          } else {
+            setCurrentCardIndex(0);
+            setScore(0);
+            setComboMultiplier(INITIAL_COMBO);
+            setResults([]);
+            setGuesses([]);
+            setPointsByCard([]);
+            setAnswerTimesMs([]);
+            setRemainingMs(CARD_DURATION_MS);
+            setStatus('idle');
+          }
+
+          span.setAttributes({
+            'duel.source': source,
+            'duel.restored_state': restoredState,
+            'duel.matchup_count': matchups.length,
+          });
+          setHydratedKey(targetHydrationKey);
+        }
+      );
     }
 
     init();
@@ -200,7 +256,7 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
       active = false;
       clearFeedbackTimeout();
     };
-  }, [category, clearFeedbackTimeout, targetHydrationKey, todayDate]);
+  }, [category, clearFeedbackTimeout, reloadNonce, targetHydrationKey, todayDate]);
 
   const submitGuess = useCallback(
     (guess: DuelGuess) => {
@@ -284,6 +340,29 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
         setLastFeedback(null);
 
         if (isCompleted) {
+          const allStates = loadAllDailyDuelStates(playDateRef.current);
+          const categoriesCompletedToday = DUEL_CATEGORIES.filter((cat) =>
+            cat.id === categoryRef.current ? true : Boolean(allStates[cat.id]?.completed)
+          ).length;
+          const correctCount = nextResults.filter((item) => item === 'correct').length;
+          const timeoutCount = nextResults.filter((item) => item === 'timeout').length;
+          const avgAnswerTimeMs =
+            nextAnswerTimesMs.length > 0
+              ? nextAnswerTimesMs.reduce((sum, ms) => sum + ms, 0) / nextAnswerTimesMs.length
+              : null;
+
+          trackDailyDuelCompleted({
+            category: categoryRef.current,
+            playDate: playDateRef.current,
+            score: nextScore,
+            correctCount,
+            timeoutCount,
+            totalCards: matchups.length,
+            avgAnswerTimeMs,
+            dataSource: dataSourceRef.current,
+            categoriesCompletedToday,
+          });
+
           setRemainingMs(0);
           setStatus('completed');
         } else {
@@ -320,10 +399,17 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
     setLastFeedback(null);
     setRemainingMs(CARD_DURATION_MS);
     setStatus('playing');
+    trackDailyDuelStarted({
+      category: categoryRef.current,
+      playDate: playDateRef.current,
+      resumed: resultsRef.current.length > 0,
+    });
   }, []);
 
   const retryLoad = useCallback(() => {
     setLoadError(null);
+    setLoadErrorCode(null);
+    setLoadErrorStatus(null);
     setReloadNonce((n) => n + 1);
   }, []);
 
@@ -348,6 +434,8 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
     dataSource,
     isHydrated,
     loadError,
+    loadErrorCode,
+    loadErrorStatus,
     lastFeedback,
     startDuel,
     submitGuess,

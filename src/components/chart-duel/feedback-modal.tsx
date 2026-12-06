@@ -23,10 +23,12 @@ import {
   X,
 } from 'lucide-react-native';
 
+import { useI18n } from '@/i18n';
 import {
   buildFeedbackMailtoUrl,
   getFeedbackEmail,
   submitPlayerFeedback,
+  trackFeatureUsed,
   type FeedbackTopic,
   type SubmitFeedbackResult,
 } from '../../../services/monitoring';
@@ -39,32 +41,7 @@ interface FeedbackModalProps {
   screen?: string;
 }
 
-const TOPICS: {
-  id: FeedbackTopic;
-  label: string;
-  placeholder: string;
-}[] = [
-  {
-    id: 'bug',
-    label: 'Bug',
-    placeholder: 'What went wrong? Mention the category or card if you remember.',
-  },
-  {
-    id: 'idea',
-    label: 'Idea',
-    placeholder: 'Share a mode, feature, or tweak you would love to see in Chart Duel.',
-  },
-  {
-    id: 'song',
-    label: 'Song / Chart',
-    placeholder: 'Spotted a broken snippet, wrong artist, or weird matchup? Let us know.',
-  },
-  {
-    id: 'other',
-    label: 'Other',
-    placeholder: 'Say hi or share any thoughts about Chart Duel.',
-  },
-];
+const TOPIC_IDS: readonly FeedbackTopic[] = ['bug', 'idea', 'song', 'other'];
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -82,6 +59,7 @@ function FeedbackModalBody({
   associatedEventId = null,
   screen = 'home',
 }: Omit<FeedbackModalProps, 'visible'>) {
+  const { t } = useI18n();
   const [topic, setTopic] = useState<FeedbackTopic>(initialTopic);
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
@@ -91,7 +69,7 @@ function FeedbackModalBody({
   const [result, setResult] = useState<SubmitFeedbackResult | null>(null);
 
   const feedbackEmail = getFeedbackEmail();
-  const activeTopicMeta = TOPICS.find((item) => item.id === topic) ?? TOPICS[0];
+  const activeTopicCopy = t.feedback.topics[topic];
 
   const handleClose = () => {
     if (submitting) return;
@@ -103,12 +81,12 @@ function FeedbackModalBody({
     const trimmedEmail = email.trim();
 
     if (trimmedMessage.length < 4) {
-      setErrorText('Please enter at least a few words before sending.');
+      setErrorText(t.feedback.validationTooShort);
       return;
     }
 
     if (trimmedEmail.length > 0 && !EMAIL_PATTERN.test(trimmedEmail)) {
-      setErrorText('That reply email looks invalid — fix it or leave it blank.');
+      setErrorText(t.feedback.validationInvalidEmail);
       return;
     }
 
@@ -126,20 +104,15 @@ function FeedbackModalBody({
       });
 
       if (submission.ok) {
+        trackFeatureUsed('feedback_submit', { topic, screen });
         setResult(submission);
       } else {
         setErrorText(
-          feedbackEmail
-            ? 'In-app feedback is not connected yet. Use the direct email button below instead.'
-            : 'In-app feedback is not configured yet. Add EXPO_PUBLIC_SENTRY_DSN or EXPO_PUBLIC_FEEDBACK_EMAIL.'
+          feedbackEmail ? t.feedback.errorNotConnectedWithEmail : t.feedback.errorNotConfigured
         );
       }
     } catch {
-      setErrorText(
-        feedbackEmail
-          ? 'Could not send feedback right now. Try again or use the email button below.'
-          : 'Could not send feedback right now. Please try again in a moment.'
-      );
+      setErrorText(feedbackEmail ? t.feedback.errorSendFailedWithEmail : t.feedback.errorSendFailed);
     } finally {
       setSubmitting(false);
     }
@@ -148,14 +121,16 @@ function FeedbackModalBody({
   const handleOpenEmail = async () => {
     const mailtoUrl = buildFeedbackMailtoUrl({
       topic,
+      topicLabel: activeTopicCopy.label,
       message,
+      defaultGreeting: t.feedback.emailDefaultGreeting,
       associatedEventId,
     });
     if (!mailtoUrl) return;
     try {
       await Linking.openURL(mailtoUrl);
     } catch {
-      setErrorText(`Could not open your email app. You can write to ${feedbackEmail} directly.`);
+      setErrorText(t.feedback.errorOpenEmailApp(feedbackEmail ?? ''));
     }
   };
 
@@ -175,16 +150,14 @@ function FeedbackModalBody({
                   <MessageSquare size={18} color="#4ADE80" />
                 </View>
                 <View className="flex-1">
-                  <Text className="text-lg font-black text-white">Send Feedback</Text>
-                  <Text className="text-xs text-slate-400">
-                    Report a bug, song issue, or feature idea
-                  </Text>
+                  <Text className="text-lg font-black text-white">{t.feedback.title}</Text>
+                  <Text className="text-xs text-slate-400">{t.feedback.subtitle}</Text>
                 </View>
               </View>
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Close feedback modal"
+                accessibilityLabel={t.feedback.closeA11y}
                 onPress={handleClose}
                 className="rounded-full bg-white/10 p-1.5 hover:bg-white/20">
                 <X size={18} color="#CBD5E1" />
@@ -197,19 +170,16 @@ function FeedbackModalBody({
                   <CheckCircle2 size={28} color="#4ADE80" />
                 </View>
                 <Text className="text-center text-lg font-black text-white">
-                  Thanks for the note!
+                  {t.feedback.thanksTitle}
                 </Text>
                 <Text className="mt-1.5 text-center text-sm leading-5 text-slate-300">
-                  {email.trim()
-                    ? 'Your feedback was logged with device context. We can follow up at the email you provided.'
-                    : 'Your feedback was logged with device context so we can improve Chart Duel.'}
+                  {email.trim() ? t.feedback.thanksWithEmail : t.feedback.thanksWithoutEmail}
                 </Text>
 
                 {result.delivery === 'dev_preview' ? (
                   <View className="mt-4 w-full rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3">
                     <Text className="text-center text-xs leading-4 text-amber-200">
-                      Dev preview mode: add EXPO_PUBLIC_SENTRY_DSN in .env to deliver live reports
-                      to your Sentry inbox.
+                      {t.feedback.devPreviewNote}
                     </Text>
                   </View>
                 ) : null}
@@ -219,7 +189,7 @@ function FeedbackModalBody({
                   onPress={handleClose}
                   className="mt-5 w-full items-center rounded-2xl bg-[#22C55E] py-3.5 hover:bg-[#16A34A]">
                   <Text className="text-sm font-black uppercase tracking-wider text-[#052E16]">
-                    Back to Chart Duel
+                    {t.feedback.backButton}
                   </Text>
                 </Pressable>
               </View>
@@ -229,7 +199,7 @@ function FeedbackModalBody({
                   <View className="flex-row items-center gap-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5">
                     <Bug size={14} color="#FBBF24" />
                     <Text className="flex-1 text-xs font-semibold text-amber-200">
-                      Attached automatically to your recent crash report.
+                      {t.feedback.crashAttachedNote}
                     </Text>
                   </View>
                 ) : null}
@@ -237,28 +207,28 @@ function FeedbackModalBody({
                 {/* Topic selector */}
                 <View className="gap-2">
                   <Text className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">
-                    Topic
+                    {t.feedback.topicLabel}
                   </Text>
                   <View className="flex-row flex-wrap gap-2">
-                    {TOPICS.map((item) => {
-                      const active = item.id === topic;
+                    {TOPIC_IDS.map((topicId) => {
+                      const active = topicId === topic;
                       return (
                         <Pressable
-                          key={item.id}
+                          key={topicId}
                           accessibilityRole="button"
                           accessibilityState={{ selected: active }}
-                          onPress={() => setTopic(item.id)}
+                          onPress={() => setTopic(topicId)}
                           className={`flex-row items-center gap-1.5 rounded-xl border px-3 py-2 ${
                             active
                               ? 'border-emerald-400/60 bg-emerald-500/20'
                               : 'border-[#1E293B] bg-[#090D16] hover:bg-[#1E293B]/60'
                           }`}>
-                          <TopicIcon topic={item.id} active={active} />
+                          <TopicIcon topic={topicId} active={active} />
                           <Text
                             className={`text-xs font-extrabold ${
                               active ? 'text-emerald-200' : 'text-slate-300'
                             }`}>
-                            {item.label}
+                            {t.feedback.topics[topicId].label}
                           </Text>
                         </Pressable>
                       );
@@ -270,14 +240,14 @@ function FeedbackModalBody({
                 <View className="gap-1.5">
                   <View className="flex-row items-center justify-between">
                     <Text className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">
-                      Message
+                      {t.feedback.messageLabel}
                     </Text>
                     <Text className="text-[11px] text-slate-500">{message.length}/1500</Text>
                   </View>
                   <TextInput
                     value={message}
                     onChangeText={setMessage}
-                    placeholder={activeTopicMeta.placeholder}
+                    placeholder={activeTopicCopy.placeholder}
                     placeholderTextColor="#64748B"
                     multiline
                     maxLength={1500}
@@ -290,12 +260,12 @@ function FeedbackModalBody({
                 <View className="gap-3">
                   <View className="gap-1.5">
                     <Text className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">
-                      Your Email (Optional)
+                      {t.feedback.emailLabel}
                     </Text>
                     <TextInput
                       value={email}
                       onChangeText={setEmail}
-                      placeholder="you@example.com — if you'd like a reply"
+                      placeholder={t.feedback.emailPlaceholder}
                       placeholderTextColor="#64748B"
                       keyboardType="email-address"
                       autoCapitalize="none"
@@ -306,12 +276,12 @@ function FeedbackModalBody({
 
                   <View className="gap-1.5">
                     <Text className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">
-                      Name or Handle (Optional)
+                      {t.feedback.nameLabel}
                     </Text>
                     <TextInput
                       value={name}
                       onChangeText={setName}
-                      placeholder="Optional"
+                      placeholder={t.feedback.namePlaceholder}
                       placeholderTextColor="#64748B"
                       maxLength={80}
                       className="rounded-2xl border border-[#1E293B] bg-[#090D16] px-3.5 py-3 text-sm text-white"
@@ -329,7 +299,7 @@ function FeedbackModalBody({
                 {/* Submit CTA */}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Submit feedback"
+                  accessibilityLabel={t.feedback.submitA11y}
                   disabled={submitting}
                   onPress={handleSubmit}
                   className={`flex-row items-center justify-center gap-2 rounded-2xl bg-[#22C55E] py-3.5 ${
@@ -341,7 +311,7 @@ function FeedbackModalBody({
                     <Send size={16} color="#052E16" />
                   )}
                   <Text className="text-sm font-black uppercase tracking-wider text-[#052E16]">
-                    {submitting ? 'Sending...' : 'Send Feedback'}
+                    {submitting ? t.feedback.sendingButton : t.feedback.sendButton}
                   </Text>
                 </Pressable>
 
@@ -349,17 +319,19 @@ function FeedbackModalBody({
                 {feedbackEmail ? (
                   <Pressable
                     accessibilityRole="link"
-                    accessibilityLabel={`Email ${feedbackEmail} directly`}
+                    accessibilityLabel={t.feedback.emailDirectA11y(feedbackEmail)}
                     onPress={handleOpenEmail}
                     className="flex-row items-center justify-center gap-2 rounded-2xl border border-[#1E293B] bg-[#090D16] px-4 py-3 hover:bg-[#1E293B]/60">
                     <Mail size={14} color="#94A3B8" />
                     <Text className="text-xs font-bold text-slate-300">
-                      Or email <Text className="text-emerald-300">{feedbackEmail}</Text> directly
+                      {t.feedback.emailDirectPrefix}
+                      <Text className="text-emerald-300">{feedbackEmail}</Text>
+                      {t.feedback.emailDirectSuffix}
                     </Text>
                   </Pressable>
                 ) : __DEV__ ? (
                   <Text className="text-center text-[11px] text-slate-500">
-                    Tip: set EXPO_PUBLIC_FEEDBACK_EMAIL in .env to also show a direct mailto link.
+                    {t.feedback.devMailtoTip}
                   </Text>
                 ) : null}
               </View>

@@ -2,12 +2,13 @@ import '../global.css';
 
 import { useEffect } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, useNavigationContainerRef } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
 
 import { CrashFallback } from '@/components/chart-duel/crash-fallback';
-import { initMonitoring } from '../../services/monitoring';
+import { LanguageProvider } from '@/i18n';
+import { initMonitoring, registerNavigationContainer } from '../../services/monitoring';
 
 initMonitoring();
 
@@ -32,31 +33,33 @@ const webShellStyle: ViewStyle | undefined =
     : undefined;
 
 function RootLayout() {
+  const navigationRef = useNavigationContainerRef();
+
   useEffect(() => {
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      document.title = 'Chart Duel — The Daily Spotify Popularity Battle';
-    }
-  }, []);
+    return registerNavigationContainer(navigationRef);
+  }, [navigationRef]);
 
   return (
-    <View className="flex-1 w-full bg-[#090D16]" style={webViewportStyle}>
-      <View
-        className="flex-1 w-full max-w-[480px] mx-auto border border-[#1E293B] bg-[#090D16]"
-        style={webShellStyle}>
-        <StatusBar style="light" />
-        <Sentry.ErrorBoundary
-          fallback={({ eventId, resetError }) => (
-            <CrashFallback eventId={eventId} resetError={resetError} />
-          )}>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: '#090D16' },
-            }}
-          />
-        </Sentry.ErrorBoundary>
+    <LanguageProvider>
+      <View className="flex-1 w-full bg-[#090D16]" style={webViewportStyle}>
+        <View
+          className="flex-1 w-full max-w-[480px] mx-auto border border-[#1E293B] bg-[#090D16]"
+          style={webShellStyle}>
+          <StatusBar style="light" />
+          <Sentry.ErrorBoundary
+            fallback={({ eventId, resetError }) => (
+              <CrashFallback eventId={eventId} resetError={resetError} />
+            )}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: '#090D16' },
+              }}
+            />
+          </Sentry.ErrorBoundary>
+        </View>
       </View>
-    </View>
+    </LanguageProvider>
   );
 }
 

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AlertTriangle, MessageSquare, RefreshCw } from 'lucide-react-native';
 
 import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
+import { useI18n } from '@/i18n';
 
 interface CrashFallbackProps {
   eventId?: string | null;
@@ -11,6 +12,7 @@ interface CrashFallbackProps {
 }
 
 export function CrashFallback({ eventId, resetError }: CrashFallbackProps) {
+  const { t } = useI18n();
   const [showFeedback, setShowFeedback] = useState(false);
 
   const handleReload = () => {
@@ -31,33 +33,32 @@ export function CrashFallback({ eventId, resetError }: CrashFallbackProps) {
           </View>
 
           <Text className="text-center text-xl font-black text-white">
-            Something Hit a Sour Note
+            {t.crashFallback.title}
           </Text>
           <Text className="mt-2 text-center text-sm leading-5 text-slate-300">
-            Chart Duel ran into an unexpected error. Your daily progress is saved locally — try
-            reloading or let us know what happened.
+            {t.crashFallback.description}
           </Text>
 
           <View className="mt-5 gap-2.5">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Reload Chart Duel"
+              accessibilityLabel={t.crashFallback.reloadA11y}
               onPress={handleReload}
               className="flex-row items-center justify-center gap-2 rounded-2xl bg-[#22C55E] py-3.5 hover:bg-[#16A34A]">
               <RefreshCw size={16} color="#052E16" />
               <Text className="text-sm font-black uppercase tracking-wider text-[#052E16]">
-                Reload Game
+                {t.crashFallback.reloadButton}
               </Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Report what happened"
+              accessibilityLabel={t.crashFallback.reportA11y}
               onPress={() => setShowFeedback(true)}
               className="flex-row items-center justify-center gap-2 rounded-2xl border border-[#1E293B] bg-[#090D16] py-3.5 hover:bg-[#1E293B]">
               <MessageSquare size={15} color="#CBD5E1" />
               <Text className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                Tell Us What Happened
+                {t.crashFallback.reportButton}
               </Text>
             </Pressable>
           </View>

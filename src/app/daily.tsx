@@ -11,13 +11,13 @@ import {
   Lock,
   RefreshCw,
   Trophy,
-  Volume2,
-  VolumeX,
   X,
   Zap,
 } from 'lucide-react-native';
 
 import { TrackCard } from '@/components/chart-duel/track-card';
+import { VolumeControl } from '@/components/chart-duel/volume-control';
+import { useI18n } from '@/i18n';
 import { ResultsModal } from '../../components/ResultsModal';
 import { useAudioSnippet } from '../../hooks/useAudioSnippet';
 import {
@@ -26,10 +26,10 @@ import {
   useDailyDuel,
   type DuelGuess,
 } from '../../hooks/useDailyDuel';
+import { trackFeatureUsed } from '../../services/monitoring';
 import { loadAllDailyDuelStates } from '../../services/storage';
 import {
   DUEL_CATEGORIES,
-  getCategoryMeta,
   getLocalIsoDate,
   parseDuelCategory,
   type DuelCategory,
@@ -42,21 +42,11 @@ const CATEGORY_DOT_CLASS: Record<DuelCategory, string> = {
   rock: 'bg-sky-400',
 };
 
-function formatCombo(combo: number): string {
-  return Number.isInteger(combo * 10) ? `${combo.toFixed(1)}x` : `${combo.toFixed(2)}x`;
-}
-
-function formatPickLabel(guess: DuelGuess | undefined): string {
-  if (guess === 'UP') return 'HIGHER 📈';
-  if (guess === 'DOWN') return 'LOWER 📉';
-  if (guess === 'TIMEOUT') return 'Timed Out ⏱️';
-  return '—';
-}
-
 export default function DailyDuelScreen() {
+  const { t, formatNumber, formatSeconds, formatCombo } = useI18n();
   const { category: rawCategory } = useLocalSearchParams<{ category?: string | string[] }>();
   const category = parseDuelCategory(rawCategory);
-  const categoryMeta = getCategoryMeta(category);
+  const categoryLabel = t.categories[category].label;
 
   const {
     clash,
@@ -73,6 +63,8 @@ export default function DailyDuelScreen() {
     status,
     isHydrated,
     loadError,
+    loadErrorCode,
+    loadErrorStatus,
     lastFeedback,
     startDuel,
     submitGuess,
@@ -83,7 +75,9 @@ export default function DailyDuelScreen() {
     activeTrackId,
     isPlaying: isSnippetPlaying,
     progress: snippetProgress,
+    volume,
     isMuted,
+    setVolume,
     toggleMute,
     playTrack,
     toggleTrack,
@@ -130,6 +124,10 @@ export default function DailyDuelScreen() {
   const handleInspectCard = useCallback(
     (cardIndex: number) => {
       const clamped = Math.max(0, Math.min(cardIndex, Math.max(0, matchups.length - 1)));
+      trackFeatureUsed('results_inspect_card', {
+        category,
+        card_index: clamped,
+      });
       setInspectState({ category, active: true, index: clamped });
     },
     [category, matchups.length]
@@ -137,10 +135,35 @@ export default function DailyDuelScreen() {
 
   const handleSelectCategory = useCallback(
     (nextCategory: DuelCategory) => {
+      trackFeatureUsed('category_switch', {
+        category: nextCategory,
+        location: 'results',
+      });
       stopAudio();
       router.replace({ pathname: '/daily', params: { category: nextCategory } });
     },
     [stopAudio]
+  );
+
+  const handleToggleMute = useCallback(() => {
+    trackFeatureUsed('audio_mute_toggle', {
+      muted: !isMuted,
+      category,
+    });
+    toggleMute();
+  }, [category, isMuted, toggleMute]);
+
+  const handleToggleTrackSnippet = useCallback(
+    (role: 'anchor' | 'challenger', trackId: string, previewUrl: string) => {
+      const willPause = isSnippetPlaying && activeTrackId === trackId;
+      trackFeatureUsed('audio_snippet_toggle', {
+        action: willPause ? 'pause' : 'play',
+        role,
+        category,
+      });
+      toggleTrack(trackId, previewUrl);
+    },
+    [activeTrackId, category, isSnippetPlaying, toggleTrack]
   );
 
   // Desktop keyboard shortcuts:
@@ -213,6 +236,13 @@ export default function DailyDuelScreen() {
   const inspectedTimeMs = isCompleted ? answerTimesMs[clampedInspectIndex] : undefined;
   const isChallengerRevealed = isFeedback || isCompleted;
 
+  const formatPickLabel = (guess: DuelGuess | undefined): string => {
+    if (guess === 'UP') return t.daily.pickHigher;
+    if (guess === 'DOWN') return t.daily.pickLower;
+    if (guess === 'TIMEOUT') return t.daily.pickTimedOut;
+    return '—';
+  };
+
   const isInspectedTie =
     activeMatchup !== null &&
     activeMatchup.track_a.popularity === activeMatchup.track_b.popularity;
@@ -220,10 +250,17 @@ export default function DailyDuelScreen() {
     activeMatchup === null
       ? '—'
       : isInspectedTie
-        ? 'Tie (Both Count)'
+        ? t.daily.answerTie
         : activeMatchup.correct_direction === 'UP'
-          ? 'HIGHER 📈'
-          : 'LOWER 📉';
+          ? t.daily.pickHigher
+          : t.daily.pickLower;
+
+  const localizedLoadError =
+    loadErrorCode === 'network'
+      ? t.daily.loadErrorNetwork
+      : loadErrorCode === 'http' && typeof loadErrorStatus === 'number'
+        ? t.daily.loadErrorHttp(categoryLabel, loadErrorStatus)
+        : t.daily.loadErrorFallback;
 
   const activePlayDate = clash?.play_date ?? getLocalIsoDate();
 
@@ -243,12 +280,12 @@ export default function DailyDuelScreen() {
         showsVerticalScrollIndicator={false}>
         <View className="flex-1 justify-between gap-4">
           {/* Top Navigation & HUD */}
-          <View className="gap-3">
-            <View className="flex-row items-center justify-between gap-2">
+          <View className="z-30 gap-3">
+            <View className="z-40 flex-row items-center justify-between gap-2">
               <View className="flex-row items-center gap-2">
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Back to Home"
+                  accessibilityLabel={t.daily.backToHomeA11y}
                   onPress={() => {
                     stopAudio();
                     if (router.canGoBack()) {
@@ -261,36 +298,33 @@ export default function DailyDuelScreen() {
                   <ArrowLeft size={17} color="#CBD5E1" />
                 </Pressable>
 
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={isMuted ? 'Unmute song snippets' : 'Mute song snippets'}
-                  onPress={toggleMute}
-                  className="h-9 w-9 items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:bg-[#1E293B]">
-                  {isMuted ? (
-                    <VolumeX size={16} color="#94A3B8" />
-                  ) : (
-                    <Volume2 size={16} color="#4ADE80" />
-                  )}
-                </Pressable>
+                <VolumeControl
+                  volume={volume}
+                  isMuted={isMuted}
+                  onChangeVolume={setVolume}
+                  onToggleMute={handleToggleMute}
+                />
               </View>
 
               <View className="rounded-xl border border-[#1E293B] bg-[#111827] px-3 py-1.5">
                 <Text className="text-xs font-extrabold tracking-wide text-slate-200">
-                  {isCompleted ? 'Inspect' : 'Card'} {displayCardNumber}/{totalCards}
+                  {isCompleted
+                    ? t.daily.inspectCardHeader(displayCardNumber, totalCards)
+                    : t.daily.activeCardHeader(displayCardNumber, totalCards)}
                 </Text>
               </View>
 
               {isCompleted ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="View Results Summary"
+                  accessibilityLabel={t.daily.viewSummaryA11y}
                   onPress={() =>
                     setInspectState((prev) => ({ ...prev, category, active: false }))
                   }
                   className="flex-row items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 hover:bg-emerald-500/25">
                   <Trophy size={14} color="#4ADE80" />
                   <Text className="text-xs font-extrabold text-emerald-200">
-                    Summary • {score.toLocaleString()}
+                    {t.daily.summaryScore(formatNumber(score))}
                   </Text>
                 </Pressable>
               ) : (
@@ -298,7 +332,7 @@ export default function DailyDuelScreen() {
                   <View className="flex-row items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#111827] px-3 py-1.5">
                     <Trophy size={14} color="#4ADE80" />
                     <Text className="text-xs font-extrabold text-white">
-                      {score.toLocaleString()}
+                      {formatNumber(score)}
                     </Text>
                   </View>
 
@@ -319,7 +353,7 @@ export default function DailyDuelScreen() {
                   <View className="flex-row items-center gap-1.5">
                     <View className={`h-2 w-2 rounded-full ${CATEGORY_DOT_CLASS[category]}`} />
                     <Text className="text-[11px] font-bold uppercase tracking-widest text-slate-300">
-                      Category: {categoryMeta.label}
+                      {t.daily.categoryLabel(categoryLabel)}
                     </Text>
                   </View>
                   <View className="flex-row items-center gap-1">
@@ -328,7 +362,7 @@ export default function DailyDuelScreen() {
                       className={`font-mono text-xs font-extrabold ${
                         isDangerTime ? 'text-red-500' : 'text-slate-200'
                       }`}>
-                      {(remainingMs / 1000).toFixed(2)}s
+                      {formatSeconds(remainingMs)}
                     </Text>
                   </View>
                 </View>
@@ -350,13 +384,13 @@ export default function DailyDuelScreen() {
                     <Text
                       className="text-[11px] font-bold uppercase tracking-widest text-slate-300"
                       numberOfLines={1}>
-                      Category: {categoryMeta.label}
+                      {t.daily.categoryLabel(categoryLabel)}
                     </Text>
                   </View>
                   <View className="flex-row items-center gap-1 rounded-full border border-slate-700 bg-[#111827] px-2.5 py-0.5">
                     <Lock size={10} color="#94A3B8" />
                     <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                      Completed • Review Only
+                      {t.daily.completedReviewBadge}
                     </Text>
                   </View>
                 </View>
@@ -383,7 +417,7 @@ export default function DailyDuelScreen() {
                       <Pressable
                         key={item.card_index}
                         accessibilityRole="button"
-                        accessibilityLabel={`Inspect card ${idx + 1}`}
+                        accessibilityLabel={t.daily.inspectCardA11y(idx + 1)}
                         onPress={() =>
                           setInspectState({ category, active: true, index: idx })
                         }
@@ -406,29 +440,27 @@ export default function DailyDuelScreen() {
           {!isHydrated ? (
             <View className="flex-1 items-center justify-center gap-2 py-16">
               <Text className="text-sm font-bold uppercase tracking-widest text-slate-300">
-                Loading {categoryMeta.label} Deck...
+                {t.daily.loadingTitle(categoryLabel)}
               </Text>
-              <Text className="text-xs text-slate-500">
-                Fetching live tracks, artwork &amp; audio snippets
-              </Text>
+              <Text className="text-xs text-slate-500">{t.daily.loadingSubtitle}</Text>
             </View>
           ) : loadError || !activeMatchup ? (
             <View className="flex-1 items-center justify-center py-12">
               <View className="w-full rounded-3xl border border-rose-500/30 bg-[#111827] p-6">
                 <Text className="text-center text-base font-black text-white">
-                  Couldn&apos;t Load Today&apos;s {categoryMeta.label} Deck
+                  {t.daily.loadErrorTitle(categoryLabel)}
                 </Text>
                 <Text className="mt-2 text-center text-xs leading-5 text-slate-400">
-                  {loadError ?? 'No tracks returned from the live daily music API.'}
+                  {localizedLoadError}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Retry Loading Deck"
+                  accessibilityLabel={t.daily.retryLoadA11y}
                   onPress={retryLoad}
                   className="mt-5 flex-row items-center justify-center gap-2 rounded-2xl bg-[#22C55E] py-3.5 hover:bg-[#16A34A]">
                   <RefreshCw size={16} color="#052E16" />
                   <Text className="text-sm font-black tracking-wide text-[#052E16]">
-                    Retry Live Fetch
+                    {t.daily.retryLoadCta}
                   </Text>
                 </Pressable>
               </View>
@@ -450,9 +482,10 @@ export default function DailyDuelScreen() {
                   onToggleSnippet={
                     activeMatchup.track_a.preview_url
                       ? () =>
-                          toggleTrack(
+                          handleToggleTrackSnippet(
+                            'anchor',
                             activeMatchup.track_a.id,
-                            activeMatchup.track_a.preview_url
+                            activeMatchup.track_a.preview_url!
                           )
                       : undefined
                   }
@@ -461,7 +494,7 @@ export default function DailyDuelScreen() {
                 {/* VS Divider Badge */}
                 <View className="z-10 -my-3 items-center justify-center">
                   <View
-                    className={`h-11 w-11 items-center justify-center rounded-full border-2 shadow-md ${
+                    className={`h-11 min-w-[44px] items-center justify-center rounded-full border-2 px-2.5 shadow-md ${
                       !isChallengerRevealed
                         ? 'border-[#1E293B] bg-[#090D16]'
                         : activeOutcome === 'correct'
@@ -469,7 +502,9 @@ export default function DailyDuelScreen() {
                           : 'border-rose-500 bg-rose-950'
                     }`}>
                     {!isChallengerRevealed ? (
-                      <Text className="text-xs font-black tracking-widest text-white">VS</Text>
+                      <Text className="text-[11px] font-black tracking-widest text-white">
+                        {t.daily.vsBadge}
+                      </Text>
                     ) : activeOutcome === 'correct' ? (
                       <Check size={20} color="#34D399" />
                     ) : (
@@ -493,9 +528,10 @@ export default function DailyDuelScreen() {
                   onToggleSnippet={
                     activeMatchup.track_b.preview_url
                       ? () =>
-                          toggleTrack(
+                          handleToggleTrackSnippet(
+                            'challenger',
                             activeMatchup.track_b.id,
-                            activeMatchup.track_b.preview_url
+                            activeMatchup.track_b.preview_url!
                           )
                       : undefined
                   }
@@ -508,33 +544,33 @@ export default function DailyDuelScreen() {
                   <View className="flex-row gap-3">
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="HIGHER"
+                      accessibilityLabel={t.daily.higherA11y}
                       disabled={status !== 'playing'}
                       onPress={() => submitGuess('UP')}
                       className={`flex-1 items-center justify-center rounded-2xl border-b-4 border-emerald-700 bg-[#22C55E] py-4 active:translate-y-0.5 ${
                         status !== 'playing' ? 'opacity-60' : 'hover:bg-[#16A34A]'
                       }`}>
                       <Text className="text-lg font-black tracking-wide text-[#052E16]">
-                        HIGHER 📈
+                        {t.daily.higherButton}
                       </Text>
                     </Pressable>
 
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="LOWER"
+                      accessibilityLabel={t.daily.lowerA11y}
                       disabled={status !== 'playing'}
                       onPress={() => submitGuess('DOWN')}
                       className={`flex-1 items-center justify-center rounded-2xl border-b-4 border-rose-800 bg-rose-500 py-4 active:translate-y-0.5 ${
                         status !== 'playing' ? 'opacity-60' : 'hover:bg-rose-600'
                       }`}>
                       <Text className="text-lg font-black tracking-wide text-white">
-                        LOWER 📉
+                        {t.daily.lowerButton}
                       </Text>
                     </Pressable>
                   </View>
 
                   <Text className="text-center text-[11px] text-slate-500">
-                    Shortcuts: ↑ / W for HIGHER • ↓ / S for LOWER
+                    {t.daily.playShortcuts}
                   </Text>
                 </View>
               ) : (
@@ -544,7 +580,7 @@ export default function DailyDuelScreen() {
                     <View className="flex-row gap-2">
                       <View className="flex-1 rounded-xl border border-[#1E293B] bg-[#090D16] px-3 py-2">
                         <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Your Pick
+                          {t.daily.yourPickLabel}
                         </Text>
                         <Text className="mt-0.5 text-xs font-extrabold text-white">
                           {formatPickLabel(inspectedGuess)}
@@ -553,7 +589,7 @@ export default function DailyDuelScreen() {
 
                       <View className="flex-1 rounded-xl border border-[#1E293B] bg-[#090D16] px-3 py-2">
                         <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Answer
+                          {t.daily.answerLabel}
                         </Text>
                         <Text className="mt-0.5 text-xs font-extrabold text-emerald-300">
                           {inspectedAnswerLabel}
@@ -562,11 +598,11 @@ export default function DailyDuelScreen() {
 
                       <View className="rounded-xl border border-[#1E293B] bg-[#090D16] px-3 py-2">
                         <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Speed
+                          {t.daily.speedLabel}
                         </Text>
                         <Text className="mt-0.5 font-mono text-xs font-extrabold text-sky-300">
                           {typeof inspectedTimeMs === 'number'
-                            ? `${(inspectedTimeMs / 1000).toFixed(2)}s`
+                            ? formatSeconds(inspectedTimeMs)
                             : '—'}
                         </Text>
                       </View>
@@ -577,7 +613,7 @@ export default function DailyDuelScreen() {
                   <View className="flex-row gap-2.5">
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Previous Card"
+                      accessibilityLabel={t.daily.prevCardA11y}
                       disabled={clampedInspectIndex <= 0}
                       onPress={() =>
                         setInspectState({
@@ -591,26 +627,26 @@ export default function DailyDuelScreen() {
                       }`}>
                       <ChevronLeft size={16} color="#E2E8F0" />
                       <Text className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                        Prev
+                        {t.daily.prevButton}
                       </Text>
                     </Pressable>
 
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Open Results Summary"
+                      accessibilityLabel={t.daily.openResultsA11y}
                       onPress={() =>
                         setInspectState((prev) => ({ ...prev, category, active: false }))
                       }
                       className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border border-emerald-400/35 bg-emerald-500/15 py-3.5 hover:bg-emerald-500/25">
                       <Trophy size={15} color="#4ADE80" />
                       <Text className="text-xs font-extrabold uppercase tracking-wider text-emerald-200">
-                        Results
+                        {t.daily.resultsButton}
                       </Text>
                     </Pressable>
 
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="Next Card"
+                      accessibilityLabel={t.daily.nextCardA11y}
                       disabled={clampedInspectIndex >= totalCards - 1}
                       onPress={() =>
                         setInspectState({
@@ -623,14 +659,14 @@ export default function DailyDuelScreen() {
                         clampedInspectIndex >= totalCards - 1 ? 'opacity-40' : 'hover:bg-[#1E293B]'
                       }`}>
                       <Text className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                        Next
+                        {t.daily.nextButton}
                       </Text>
                       <ChevronRight size={16} color="#E2E8F0" />
                     </Pressable>
                   </View>
 
                   <Text className="text-center text-[11px] text-slate-500">
-                    Shortcuts: ← / A Prev • → / D Next • R Summary
+                    {t.daily.inspectShortcuts}
                   </Text>
                 </View>
               )}

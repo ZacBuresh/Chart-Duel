@@ -23,7 +23,39 @@ export interface PersistedDailyDuelState {
   updatedAt: string;
 }
 
+export interface AudioPreferences {
+  volume: number;
+  isMuted: boolean;
+}
+
+export type AppLanguage = 'en' | 'es' | 'fr';
+
+export interface RetentionProfile {
+  firstSeenDate: string;
+  lastVisitDate: string;
+  activeDaysCount: number;
+  visitStreakDays: number;
+  lastPlayDate: string | null;
+  playStreakDays: number;
+}
+
+export interface RetentionVisitResult {
+  profile: RetentionProfile;
+  isFirstVisitToday: boolean;
+  isNewUser: boolean;
+  daysSinceFirstSeen: number;
+}
+
+export interface RetentionPlayResult {
+  profile: RetentionProfile;
+  isFirstCompletionToday: boolean;
+}
+
 const DAILY_DUEL_KEY_PREFIX = 'chart_duel_daily_';
+const AUDIO_PREFS_KEY = 'chart_duel_audio_prefs';
+const LANGUAGE_PREF_KEY = 'chart_duel_language';
+const RETENTION_PROFILE_KEY = 'chart_duel_retention';
+export const DEFAULT_AUDIO_VOLUME = 0.5;
 
 function getBrowserLocalStorage(): Storage | null {
   if (typeof window === 'undefined') return null;
@@ -173,4 +205,173 @@ export function clearAllDailyDuelStates(playDate: string): void {
     removeStorageItem(getDailyDuelStorageKey(playDate, meta.id));
   }
   removeStorageItem(getLegacyDailyDuelStorageKey(playDate));
+}
+
+export function loadAudioPreferences(): AudioPreferences {
+  const parsed = getStorageItem<Partial<AudioPreferences>>(AUDIO_PREFS_KEY);
+  if (!parsed || typeof parsed !== 'object') {
+    return { volume: DEFAULT_AUDIO_VOLUME, isMuted: false };
+  }
+
+  const volume =
+    typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+      ? Math.max(0, Math.min(1, parsed.volume))
+      : DEFAULT_AUDIO_VOLUME;
+
+  const isMuted = typeof parsed.isMuted === 'boolean' ? parsed.isMuted : volume === 0;
+
+  return { volume, isMuted };
+}
+
+export function saveAudioPreferences(prefs: AudioPreferences): void {
+  setStorageItem(AUDIO_PREFS_KEY, {
+    volume: Math.max(0, Math.min(1, prefs.volume)),
+    isMuted: Boolean(prefs.isMuted),
+  });
+}
+
+export function isAppLanguage(value: unknown): value is AppLanguage {
+  return value === 'en' || value === 'es' || value === 'fr';
+}
+
+export function loadLanguagePreference(): AppLanguage | null {
+  const parsed = getStorageItem<unknown>(LANGUAGE_PREF_KEY);
+  return isAppLanguage(parsed) ? parsed : null;
+}
+
+export function saveLanguagePreference(language: AppLanguage): void {
+  setStorageItem(LANGUAGE_PREF_KEY, language);
+}
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseIsoDateUtcMs(isoDate: string): number | null {
+  if (!ISO_DATE_PATTERN.test(isoDate)) return null;
+  const [year, month, day] = isoDate.split('-').map(Number);
+  if (!year || !month || !day) return null;
+  return Date.UTC(year, month - 1, day);
+}
+
+export function diffCalendarDays(fromIsoDate: string, toIsoDate: string): number {
+  const fromMs = parseIsoDateUtcMs(fromIsoDate);
+  const toMs = parseIsoDateUtcMs(toIsoDate);
+  if (fromMs === null || toMs === null) return 0;
+  return Math.max(0, Math.round((toMs - fromMs) / 86_400_000));
+}
+
+export function loadRetentionProfile(): RetentionProfile | null {
+  const parsed = getStorageItem<Partial<RetentionProfile>>(RETENTION_PROFILE_KEY);
+  if (!parsed || typeof parsed !== 'object') return null;
+
+  if (
+    typeof parsed.firstSeenDate !== 'string' ||
+    !ISO_DATE_PATTERN.test(parsed.firstSeenDate) ||
+    typeof parsed.lastVisitDate !== 'string' ||
+    !ISO_DATE_PATTERN.test(parsed.lastVisitDate) ||
+    typeof parsed.activeDaysCount !== 'number' ||
+    !Number.isInteger(parsed.activeDaysCount) ||
+    parsed.activeDaysCount < 1 ||
+    typeof parsed.visitStreakDays !== 'number' ||
+    !Number.isInteger(parsed.visitStreakDays) ||
+    parsed.visitStreakDays < 1
+  ) {
+    return null;
+  }
+
+  const lastPlayDate =
+    typeof parsed.lastPlayDate === 'string' && ISO_DATE_PATTERN.test(parsed.lastPlayDate)
+      ? parsed.lastPlayDate
+      : null;
+  const playStreakDays =
+    typeof parsed.playStreakDays === 'number' &&
+    Number.isInteger(parsed.playStreakDays) &&
+    parsed.playStreakDays >= 0
+      ? parsed.playStreakDays
+      : 0;
+
+  return {
+    firstSeenDate: parsed.firstSeenDate,
+    lastVisitDate: parsed.lastVisitDate,
+    activeDaysCount: parsed.activeDaysCount,
+    visitStreakDays: parsed.visitStreakDays,
+    lastPlayDate,
+    playStreakDays,
+  };
+}
+
+export function recordRetentionVisit(todayDate: string): RetentionVisitResult {
+  const existing = loadRetentionProfile();
+
+  if (!existing) {
+    const created: RetentionProfile = {
+      firstSeenDate: todayDate,
+      lastVisitDate: todayDate,
+      activeDaysCount: 1,
+      visitStreakDays: 1,
+      lastPlayDate: null,
+      playStreakDays: 0,
+    };
+    setStorageItem(RETENTION_PROFILE_KEY, created);
+    return {
+      profile: created,
+      isFirstVisitToday: true,
+      isNewUser: true,
+      daysSinceFirstSeen: 0,
+    };
+  }
+
+  const daysSinceFirstSeen = diffCalendarDays(existing.firstSeenDate, todayDate);
+  const isNewUser = daysSinceFirstSeen === 0;
+
+  if (existing.lastVisitDate === todayDate) {
+    return {
+      profile: existing,
+      isFirstVisitToday: false,
+      isNewUser,
+      daysSinceFirstSeen,
+    };
+  }
+
+  const daysSinceLastVisit = diffCalendarDays(existing.lastVisitDate, todayDate);
+  const nextStreak = daysSinceLastVisit === 1 ? existing.visitStreakDays + 1 : 1;
+  const updated: RetentionProfile = {
+    ...existing,
+    lastVisitDate: todayDate,
+    activeDaysCount: existing.activeDaysCount + 1,
+    visitStreakDays: nextStreak,
+  };
+  setStorageItem(RETENTION_PROFILE_KEY, updated);
+
+  return {
+    profile: updated,
+    isFirstVisitToday: true,
+    isNewUser,
+    daysSinceFirstSeen,
+  };
+}
+
+export function recordRetentionDuelCompleted(playDate: string): RetentionPlayResult {
+  const base = loadRetentionProfile() ?? recordRetentionVisit(playDate).profile;
+
+  if (base.lastPlayDate === playDate) {
+    return {
+      profile: base,
+      isFirstCompletionToday: false,
+    };
+  }
+
+  const daysSinceLastPlay = base.lastPlayDate ? diffCalendarDays(base.lastPlayDate, playDate) : 0;
+  const nextPlayStreak =
+    base.lastPlayDate && daysSinceLastPlay === 1 ? Math.max(1, base.playStreakDays) + 1 : 1;
+  const updated: RetentionProfile = {
+    ...base,
+    lastPlayDate: playDate,
+    playStreakDays: nextPlayStreak,
+  };
+  setStorageItem(RETENTION_PROFILE_KEY, updated);
+
+  return {
+    profile: updated,
+    isFirstCompletionToday: true,
+  };
 }

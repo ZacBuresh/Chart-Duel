@@ -10,6 +10,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 
+import { useI18n } from '@/i18n';
 import type { DuelOutcome } from '../../../services/storage';
 import type { Matchup } from '../../../services/supabase';
 
@@ -22,12 +23,12 @@ interface ResultsViewProps {
   matchups: Matchup[];
 }
 
-function getRankTitle(score: number): string {
-  if (score >= 9000) return 'Chart Oracle';
-  if (score >= 7000) return 'Platinum A&R';
-  if (score >= 5000) return 'Hitmaker';
-  if (score >= 3000) return 'Playlist Curator';
-  return 'Crate Digger';
+function getRankGrade(score: number): 'S' | 'A' | 'B' | 'C' | 'D' {
+  if (score >= 9000) return 'S';
+  if (score >= 7000) return 'A';
+  if (score >= 5000) return 'B';
+  if (score >= 3000) return 'C';
+  return 'D';
 }
 
 export function ResultsView({
@@ -38,18 +39,26 @@ export function ResultsView({
   results,
   matchups,
 }: ResultsViewProps) {
+  const { t, formatNumber, formatCombo } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const total = matchups.length;
   const correctCount = results.filter((outcome) => outcome === 'correct').length;
   const accuracy = total > 0 ? Math.round((correctCount / total) * 100) : 0;
-  const rank = getRankTitle(score);
+  const rank = t.results.ranks[getRankGrade(score)].shortTitle;
 
   const handleShare = async () => {
     const squares = results
       .map((outcome) => (outcome === 'correct' ? '🟩' : outcome === 'timeout' ? '⏱️' : '🟥'))
       .join('');
-    const summary = `Chart Duel • ${playDate}\n${themeTitle}\nScore: ${score.toLocaleString()} / 10,000 (${correctCount}/${total})\n${squares}`;
+    const summary = t.results.shareViewMessage({
+      playDate,
+      themeTitle,
+      formattedScore: formatNumber(score),
+      correctCount,
+      total,
+      squares,
+    });
 
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
       try {
@@ -69,7 +78,7 @@ export function ResultsView({
           <Trophy size={28} color="#FBBF24" />
         </View>
         <Text className="text-xs font-bold uppercase tracking-widest text-amber-300">
-          Daily Clash Complete • {playDate}
+          {t.results.headerCompleteShort(playDate)}
         </Text>
         <Text className="mt-1 text-3xl font-black text-white">{rank}</Text>
         <Text className="mt-1 text-sm text-slate-400">{themeTitle}</Text>
@@ -79,23 +88,19 @@ export function ResultsView({
       <View className="mt-5 flex-row gap-2.5">
         <View className="flex-1 items-center rounded-2xl border border-[#1E293B] bg-[#090D16] p-3">
           <Text className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Score
+            {t.results.scoreLabel}
           </Text>
-          <Text className="mt-1 text-xl font-black text-white">
-            {score.toLocaleString()}
-          </Text>
-          <Text className="text-[11px] text-slate-500">/ 10,000</Text>
+          <Text className="mt-1 text-xl font-black text-white">{formatNumber(score)}</Text>
+          <Text className="text-[11px] text-slate-500">/ {formatNumber(10000)}</Text>
         </View>
 
         <View className="flex-1 items-center rounded-2xl border border-[#1E293B] bg-[#090D16] p-3">
           <Text className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Accuracy
+            {t.results.accuracyLabel}
           </Text>
-          <Text className="mt-1 text-xl font-black text-emerald-400">
-            {accuracy}%
-          </Text>
+          <Text className="mt-1 text-xl font-black text-emerald-400">{accuracy}%</Text>
           <Text className="text-[11px] text-slate-500">
-            {correctCount}/{total} duels
+            {t.results.duelsCount(correctCount, total)}
           </Text>
         </View>
 
@@ -103,20 +108,22 @@ export function ResultsView({
           <View className="flex-row items-center gap-1">
             <Zap size={13} color="#F59E0B" />
             <Text className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Combo
+              {t.results.comboLabel}
             </Text>
           </View>
           <Text className="mt-1 text-xl font-black text-amber-400">
-            {comboMultiplier.toFixed(2)}x
+            {formatCombo(comboMultiplier)}
           </Text>
-          <Text className="text-[11px] text-slate-500">0.5x–1.5x</Text>
+          <Text className="text-[11px] text-slate-500">
+            {formatCombo(0.5)}–{formatCombo(1.5)}
+          </Text>
         </View>
       </View>
 
       {/* Round-by-round breakdown */}
       <View className="mt-6 gap-2">
         <Text className="mb-1 text-xs font-bold uppercase tracking-widest text-slate-400">
-          Round Breakdown
+          {t.results.roundBreakdownShortTitle}
         </Text>
         {matchups.map((matchup, idx) => {
           const outcome = results[idx] ?? 'wrong';
@@ -134,16 +141,19 @@ export function ResultsView({
                 )}
                 <View className="flex-1">
                   <Text className="text-sm font-bold text-white" numberOfLines={1}>
-                    {matchup.track_a.title} ({matchup.track_a.popularity}) vs {matchup.track_b.title}{' '}
-                    ({matchup.track_b.popularity})
+                    {matchup.track_a.title} ({matchup.track_a.popularity}) {t.results.vsSeparator}{' '}
+                    {matchup.track_b.title} ({matchup.track_b.popularity})
                   </Text>
                   <Text className="text-xs text-slate-400" numberOfLines={1}>
                     {outcome === 'correct'
-                      ? 'Correct'
+                      ? t.results.correct
                       : outcome === 'timeout'
-                        ? 'Timed Out (0 pts)'
-                        : 'Wrong Guess (0 pts)'}{' '}
-                    • Answer: {matchup.correct_direction === 'UP' ? 'HIGHER' : 'LOWER'}
+                        ? t.results.timedOutZeroPts
+                        : t.results.wrongGuessZeroPts}{' '}
+                    • {t.results.answerPrefixFull}{' '}
+                    {matchup.correct_direction === 'UP'
+                      ? t.results.answerHigherShort
+                      : t.results.answerLowerShort}
                   </Text>
                 </View>
               </View>
@@ -160,7 +170,7 @@ export function ResultsView({
           className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-violet-400/40 bg-violet-500/20 py-3.5 hover:bg-violet-500/30">
           {copied ? <Check size={18} color="#C4B5FD" /> : <Copy size={18} color="#C4B5FD" />}
           <Text className="text-sm font-extrabold uppercase tracking-wider text-violet-200">
-            {copied ? 'Copied Scorecard!' : 'Share Result'}
+            {copied ? t.results.copiedScorecard : t.results.shareResultShort}
           </Text>
         </Pressable>
       </View>

@@ -1,18 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 import { Link, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
 import {
   Calendar,
   CheckCircle2,
-  Disc3,
   Eye,
   Flame,
   HelpCircle,
@@ -25,6 +18,9 @@ import {
 
 import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
 import { HowToPlayModal } from '@/components/chart-duel/how-to-play-modal';
+import { LanguageSelector } from '@/components/chart-duel/language-selector';
+import { useI18n } from '@/i18n';
+import { trackFeatureUsed } from '../../services/monitoring';
 import {
   clearAllDailyDuelStates,
   loadAllDailyDuelStates,
@@ -33,25 +29,27 @@ import {
 import {
   DEFAULT_CATEGORY,
   DUEL_CATEGORIES,
-  getCategoryMeta,
   getLocalIsoDate,
   type DuelCategory,
 } from '../../services/supabase';
 
+const appIcon = require('../../assets/images/icon.png');
+
 interface LockedModeCardProps {
+  badgeLabel: string;
   title: string;
   description: string;
   icon: 'qr' | 'infinite';
 }
 
-function LockedModeCard({ title, description, icon }: LockedModeCardProps) {
+function LockedModeCard({ badgeLabel, title, description, icon }: LockedModeCardProps) {
   return (
     <View className="rounded-3xl border border-[#1E293B] bg-[#111827] p-5 opacity-50">
       <View className="mb-3 flex-row items-center justify-between gap-2">
         <View className="flex-row items-center gap-2 rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1">
           <Lock size={12} color="#94A3B8" />
           <Text className="text-[11px] font-extrabold uppercase tracking-widest text-slate-300">
-            COMING SOON
+            {badgeLabel}
           </Text>
         </View>
 
@@ -104,21 +102,8 @@ const CATEGORY_BADGE_STYLES: Record<
   },
 };
 
-function formatDisplayDate(isoDate: string): string {
-  const [yearStr, monthStr, dayStr] = isoDate.split('-');
-  const year = Number(yearStr);
-  const month = Number(monthStr);
-  const day = Number(dayStr);
-  if (!year || !month || !day) return isoDate;
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
 export default function HomeScreen() {
+  const { t, formatNumber, formatIsoDate } = useI18n();
   const { reset } = useLocalSearchParams<{ reset?: string }>();
   const [selectedCategory, setSelectedCategory] = useState<DuelCategory>(DEFAULT_CATEGORY);
   const [todayDate, setTodayDate] = useState<string>(() => getLocalIsoDate());
@@ -133,20 +118,6 @@ export default function HomeScreen() {
   const [showHelp, setShowHelp] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
 
-  const rotation = useSharedValue(0);
-
-  useEffect(() => {
-    rotation.value = withRepeat(
-      withTiming(360, { duration: 4000, easing: Easing.linear }),
-      -1,
-      false
-    );
-  }, [rotation]);
-
-  const vinylSpinStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${rotation.value}deg` }],
-  }));
-
   useFocusEffect(
     useCallback(() => {
       const currentDate = getLocalIsoDate();
@@ -160,8 +131,8 @@ export default function HomeScreen() {
   );
 
   const totalCards = 10;
-  const formattedDate = formatDisplayDate(todayDate);
-  const selectedMeta = getCategoryMeta(selectedCategory);
+  const formattedDate = formatIsoDate(todayDate);
+  const selectedCategoryCopy = t.categories[selectedCategory];
   const selectedStyle = CATEGORY_BADGE_STYLES[selectedCategory];
   const savedRun = savedRuns[selectedCategory];
   const isDailyCompleted = Boolean(savedRun?.completed);
@@ -169,6 +140,12 @@ export default function HomeScreen() {
     savedRun && !savedRun.completed && savedRun.results.length > 0
   );
   const completedCount = DUEL_CATEGORIES.filter((cat) => savedRuns[cat.id]?.completed).length;
+
+  const primaryCtaLabel = isDailyCompleted
+    ? t.home.inspectDuelCta(selectedCategoryCopy.label)
+    : isDailyInProgress
+      ? t.home.resumeDuelCta(selectedCategoryCopy.label)
+      : t.home.playDuelCta(selectedCategoryCopy.label);
 
   return (
     <SafeAreaView className="flex-1 bg-[#090D16]">
@@ -178,31 +155,44 @@ export default function HomeScreen() {
         <View className="flex-1 justify-between gap-6">
           <View className="gap-5">
             {/* Header */}
-            <View className="flex-row items-center justify-between gap-3">
-              <View className="flex-1 flex-row items-center gap-3.5">
-                <View className="h-12 w-12 items-center justify-center rounded-2xl border border-emerald-400/30 bg-emerald-500/15">
-                  <Animated.View style={vinylSpinStyle}>
-                    <Disc3 size={26} color="#22C55E" />
-                  </Animated.View>
+            <View className="z-40 flex-row items-center justify-between gap-2.5">
+              <View className="min-w-0 flex-1 flex-row items-center gap-3">
+                <View className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl border border-emerald-400/35 bg-[#090D16]">
+                  <Image
+                    source={appIcon}
+                    accessibilityLabel="Chart Duel logo"
+                    style={{ width: '100%', height: '100%' }}
+                    contentFit="cover"
+                  />
                 </View>
 
-                <View className="flex-1">
-                  <Text className="text-2xl font-black tracking-tight text-white">
+                <View className="min-w-0 flex-1">
+                  <Text
+                    className="text-2xl font-black tracking-tight text-white"
+                    numberOfLines={1}
+                    adjustsFontSizeToFit>
                     CHART DUEL
                   </Text>
-                  <Text className="text-xs font-medium text-slate-400">
-                    The Daily Spotify Popularity Battle
+                  <Text className="text-xs font-medium text-slate-400" numberOfLines={2}>
+                    {t.home.tagline}
                   </Text>
                 </View>
               </View>
 
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="How to play"
-                onPress={() => setShowHelp(true)}
-                className="h-10 w-10 items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:bg-[#1E293B]">
-                <HelpCircle size={18} color="#CBD5E1" />
-              </Pressable>
+              <View className="z-50 flex-row items-center gap-2">
+                <LanguageSelector />
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.home.howToPlayA11y}
+                  onPress={() => {
+                    trackFeatureUsed('how_to_play_open');
+                    setShowHelp(true);
+                  }}
+                  className="h-10 w-10 items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:bg-[#1E293B]">
+                  <HelpCircle size={18} color="#CBD5E1" />
+                </Pressable>
+              </View>
             </View>
 
             {/* Card 1 (Active): Daily Duel — 4 Categories */}
@@ -213,7 +203,7 @@ export default function HomeScreen() {
                   <View className={`h-2 w-2 rounded-full ${selectedStyle.dot}`} />
                   <Text
                     className={`text-[11px] font-extrabold uppercase tracking-wider ${selectedStyle.text}`}>
-                    Category: {selectedMeta.label}
+                    {t.home.categoryBadge(selectedCategoryCopy.label)}
                   </Text>
                 </View>
 
@@ -233,16 +223,16 @@ export default function HomeScreen() {
                       isDailyCompleted ? 'text-emerald-200' : 'text-slate-300'
                     }`}>
                     {isDailyCompleted && savedRun
-                      ? `DONE • ${savedRun.score.toLocaleString()} PTS`
+                      ? t.home.statusDone(formatNumber(savedRun.score))
                       : isDailyInProgress && savedRun
-                        ? `Card ${savedRun.currentCardIndex + 1}/${totalCards}`
-                        : 'Ready to Play'}
+                        ? t.home.statusInProgress(savedRun.currentCardIndex + 1, totalCards)
+                        : t.home.statusReady}
                   </Text>
                 </View>
               </View>
 
               <Text className="text-xl font-black text-white">
-                Daily Duel — {selectedMeta.label}
+                {t.home.dailyDuelTitle(selectedCategoryCopy.label)}
               </Text>
               <View className="mt-1 flex-row items-center gap-1.5">
                 <Calendar size={13} color="#94A3B8" />
@@ -250,15 +240,15 @@ export default function HomeScreen() {
               </View>
               <Text className="mt-2 text-sm leading-5 text-slate-300">
                 {isDailyCompleted
-                  ? `You completed today’s ${selectedMeta.label} run. Replays are locked until tomorrow, but you can inspect every matchup.`
-                  : `${selectedMeta.subtitle}. Beat 10 matchups in 10 seconds per card and stack your combo up to 1.5x.`}
+                  ? t.home.completedDescription(selectedCategoryCopy.label)
+                  : t.home.readyDescription(selectedCategoryCopy.subtitle)}
               </Text>
 
               {/* Category Switcher */}
               <View className="mt-4 gap-2">
                 <View className="flex-row items-center justify-between">
                   <Text className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">
-                    Choose Category
+                    {t.home.chooseCategory}
                   </Text>
                   <Text
                     className={`text-[11px] font-bold ${
@@ -266,7 +256,7 @@ export default function HomeScreen() {
                         ? 'text-emerald-400'
                         : 'text-slate-400'
                     }`}>
-                    {completedCount}/{DUEL_CATEGORIES.length} played today
+                    {t.home.playedToday(completedCount, DUEL_CATEGORIES.length)}
                   </Text>
                 </View>
 
@@ -279,14 +269,23 @@ export default function HomeScreen() {
                       catRun && !catRun.completed && catRun.results.length > 0
                     );
                     const catStyle = CATEGORY_BADGE_STYLES[cat.id];
+                    const catLabel = t.categories[cat.id].label;
 
                     return (
                       <Pressable
                         key={cat.id}
                         accessibilityRole="tab"
                         accessibilityState={{ selected: isSelected }}
-                        accessibilityLabel={`${cat.label} category${catDone ? ', completed' : ''}`}
-                        onPress={() => setSelectedCategory(cat.id)}
+                        accessibilityLabel={t.home.categoryTabA11y(catLabel, catDone)}
+                        onPress={() => {
+                          if (cat.id !== selectedCategory) {
+                            trackFeatureUsed('category_switch', {
+                              category: cat.id,
+                              location: 'home',
+                            });
+                          }
+                          setSelectedCategory(cat.id);
+                        }}
                         className={`flex-1 flex-row items-center justify-center gap-1 rounded-xl border py-2.5 ${
                           isSelected
                             ? catStyle.activeTab
@@ -301,7 +300,7 @@ export default function HomeScreen() {
                           className={`text-xs font-extrabold ${
                             isSelected ? catStyle.activeTabText : 'text-slate-400'
                           }`}>
-                          {cat.label}
+                          {catLabel}
                         </Text>
                       </Pressable>
                     );
@@ -312,13 +311,7 @@ export default function HomeScreen() {
               <Link href={{ pathname: '/daily', params: { category: selectedCategory } }} asChild>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    isDailyCompleted
-                      ? `Inspect ${selectedMeta.label} Duel`
-                      : isDailyInProgress
-                        ? `Resume ${selectedMeta.label} Duel`
-                        : `Play ${selectedMeta.label} Duel`
-                  }
+                  accessibilityLabel={primaryCtaLabel}
                   className={`mt-4 flex-row items-center justify-center gap-2 rounded-2xl py-4 shadow-md active:scale-[0.98] ${
                     isDailyCompleted
                       ? 'border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30'
@@ -333,11 +326,7 @@ export default function HomeScreen() {
                     className={`text-base font-black tracking-wide ${
                       isDailyCompleted ? 'text-sky-200' : 'text-[#052E16]'
                     }`}>
-                    {isDailyCompleted
-                      ? `Inspect ${selectedMeta.label} Duel`
-                      : isDailyInProgress
-                        ? `Resume ${selectedMeta.label} Duel`
-                        : `Play ${selectedMeta.label} Duel`}
+                    {primaryCtaLabel}
                   </Text>
                 </Pressable>
               </Link>
@@ -346,23 +335,28 @@ export default function HomeScreen() {
             {/* Card 2 (Locked): QR Lobby Live Duel */}
             <LockedModeCard
               icon="qr"
-              title="QR Lobby Live Duel"
-              description="Scan a friend's room code to face off head-to-head on the exact same live track deck."
+              badgeLabel={t.home.comingSoon}
+              title={t.home.qrModeTitle}
+              description={t.home.qrModeDescription}
             />
 
             {/* Card 3 (Locked): Chart Run (Infinite Survival) */}
             <LockedModeCard
               icon="infinite"
-              title="Chart Run (Infinite Survival)"
-              description="Endless higher-or-lower streak challenge across global charts until your first miss."
+              badgeLabel={t.home.comingSoon}
+              title={t.home.infiniteModeTitle}
+              description={t.home.infiniteModeDescription}
             />
           </View>
 
           <View className="gap-3 pt-1">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Send feedback or report a bug"
-              onPress={() => setShowFeedback(true)}
+              accessibilityLabel={t.home.feedbackBannerA11y}
+              onPress={() => {
+                trackFeatureUsed('feedback_open', { screen: 'home' });
+                setShowFeedback(true);
+              }}
               className="flex-row items-center justify-between gap-3 rounded-2xl border border-[#1E293B] bg-[#111827] px-4 py-3.5 hover:border-emerald-500/40 hover:bg-[#162033]">
               <View className="flex-1 flex-row items-center gap-3">
                 <View className="h-9 w-9 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-500/10">
@@ -370,23 +364,21 @@ export default function HomeScreen() {
                 </View>
                 <View className="flex-1">
                   <Text className="text-sm font-extrabold text-white">
-                    Send Feedback or Report a Bug
+                    {t.home.feedbackBannerTitle}
                   </Text>
                   <Text className="text-xs text-slate-400">
-                    Share ideas, song issues, or bugs directly with the creator
+                    {t.home.feedbackBannerSubtitle}
                   </Text>
                 </View>
               </View>
               <View className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-1">
                 <Text className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
-                  Write
+                  {t.home.feedbackBannerAction}
                 </Text>
               </View>
             </Pressable>
 
-            <Text className="text-center text-xs text-slate-500">
-              4 daily categories • 10.0s timer per card • 1 run per category/day
-            </Text>
+            <Text className="text-center text-xs text-slate-500">{t.home.footerRules}</Text>
           </View>
         </View>
       </ScrollView>

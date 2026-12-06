@@ -12,6 +12,8 @@ import {
   XCircle,
 } from 'lucide-react-native';
 
+import { useI18n } from '@/i18n';
+import { trackFeatureUsed } from '../../../services/monitoring';
 import type { DuelOutcome } from '../../../services/storage';
 import type { Track } from '../../../services/supabase';
 
@@ -44,6 +46,7 @@ export function TrackCard({
   snippetProgress = 0,
   onToggleSnippet,
 }: TrackCardProps) {
+  const { t } = useI18n();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const imageFailed = failedUrl === track.album_art_url;
 
@@ -82,6 +85,7 @@ export function TrackCard({
 
   const handleOpenSpotify = () => {
     if (!track.spotify_url) return;
+    trackFeatureUsed('spotify_track_open', { role });
     void Linking.openURL(track.spotify_url).catch(() => {
       // Ignore link failures
     });
@@ -96,10 +100,13 @@ export function TrackCard({
             className={`text-[11px] font-extrabold uppercase tracking-widest ${
               isAnchor ? 'text-violet-300' : 'text-amber-300'
             }`}>
-            {isAnchor ? 'Anchor Track' : 'Challenger Track'}
+            {isAnchor ? t.trackCard.anchorLabel : t.trackCard.challengerLabel}
           </Text>
           {track.explicit && (
-            <View className="rounded bg-slate-700/80 px-1.5 py-0.5">
+            <View
+              accessible
+              accessibilityLabel={t.trackCard.explicitA11y}
+              className="rounded bg-slate-700/80 px-1.5 py-0.5">
               <Text className="text-[9px] font-black text-slate-200">E</Text>
             </View>
           )}
@@ -120,17 +127,17 @@ export function TrackCard({
               }`}>
               {isCorrect
                 ? pointsAwarded !== null
-                  ? `+${pointsAwarded} PTS`
-                  : 'Correct'
+                  ? t.trackCard.pointsBadge(pointsAwarded)
+                  : t.trackCard.correct
                 : isTimeout
-                  ? 'Timed Out'
-                  : 'Wrong'}
+                  ? t.trackCard.timedOut
+                  : t.trackCard.wrong}
             </Text>
           </View>
         ) : showScore && track.spotify_url ? (
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel={`Open ${track.title} on Spotify`}
+            accessibilityLabel={t.trackCard.openOnSpotifyA11y(track.title)}
             onPress={handleOpenSpotify}
             className="flex-row items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 hover:bg-emerald-500/20">
             <Text className="text-[10px] font-bold text-emerald-300">Spotify</Text>
@@ -175,7 +182,9 @@ export function TrackCard({
               className={`flex-row items-center gap-1.5 rounded-full border px-3 py-1 ${badgeContainerClass}`}>
               {!showScore && <HelpCircle size={13} color="#FCD34D" />}
               <Text className={`text-xs font-extrabold tracking-wide ${badgeTextClass}`}>
-                {showScore ? `Popularity: ${track.popularity}/100` : 'Popularity: ???'}
+                {showScore
+                  ? t.trackCard.popularityRevealed(track.popularity)
+                  : t.trackCard.popularityHidden}
               </Text>
             </View>
 
@@ -184,8 +193,8 @@ export function TrackCard({
                 accessibilityRole="button"
                 accessibilityLabel={
                   isPlayingSnippet
-                    ? `Pause ${track.title} preview`
-                    : `Play ${track.title} preview`
+                    ? t.trackCard.pausePreviewA11y(track.title)
+                    : t.trackCard.playPreviewA11y(track.title)
                 }
                 onPress={onToggleSnippet}
                 className={`flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 ${
@@ -202,7 +211,7 @@ export function TrackCard({
                   className={`text-[11px] font-extrabold ${
                     isPlayingSnippet ? 'text-emerald-200' : 'text-slate-300'
                   }`}>
-                  {isPlayingSnippet ? 'Playing' : 'Snippet'}
+                  {isPlayingSnippet ? t.trackCard.snippetPlaying : t.trackCard.snippetIdle}
                 </Text>
               </Pressable>
             )}

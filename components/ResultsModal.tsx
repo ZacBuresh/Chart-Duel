@@ -22,10 +22,11 @@ import {
   XCircle,
 } from 'lucide-react-native';
 
+import { useI18n } from '@/i18n';
+import { trackFeatureUsed } from '../services/monitoring';
 import type { DuelGuess, DuelOutcome } from '../services/storage';
 import {
   DUEL_CATEGORIES,
-  getCategoryMeta,
   type DuelCategory,
   type Matchup,
 } from '../services/supabase';
@@ -34,8 +35,6 @@ export type RankGrade = 'S' | 'A' | 'B' | 'C' | 'D';
 
 interface RankStyle {
   grade: RankGrade;
-  label: string;
-  tagline: string;
   badgeClass: string;
   ringClass: string;
   letterClass: string;
@@ -58,8 +57,6 @@ function getRankStyle(score: number): RankStyle {
     case 'S':
       return {
         grade,
-        label: 'S-Rank',
-        tagline: 'Chart Oracle • Untouchable Run',
         badgeClass: 'border-amber-400/60 bg-amber-500/20',
         ringClass: 'border-amber-300/50 bg-amber-400/15',
         letterClass: 'text-amber-300',
@@ -69,8 +66,6 @@ function getRankStyle(score: number): RankStyle {
     case 'A':
       return {
         grade,
-        label: 'A-Rank',
-        tagline: 'Platinum A&R • Elite Instincts',
         badgeClass: 'border-emerald-400/60 bg-emerald-500/20',
         ringClass: 'border-emerald-300/50 bg-emerald-400/15',
         letterClass: 'text-emerald-300',
@@ -80,8 +75,6 @@ function getRankStyle(score: number): RankStyle {
     case 'B':
       return {
         grade,
-        label: 'B-Rank',
-        tagline: 'Hitmaker • Sharp Chart Sense',
         badgeClass: 'border-sky-400/60 bg-sky-500/20',
         ringClass: 'border-sky-300/50 bg-sky-400/15',
         letterClass: 'text-sky-300',
@@ -91,8 +84,6 @@ function getRankStyle(score: number): RankStyle {
     case 'C':
       return {
         grade,
-        label: 'C-Rank',
-        tagline: 'Playlist Curator • Solid Pace',
         badgeClass: 'border-violet-400/60 bg-violet-500/20',
         ringClass: 'border-violet-300/50 bg-violet-400/15',
         letterClass: 'text-violet-300',
@@ -102,8 +93,6 @@ function getRankStyle(score: number): RankStyle {
     case 'D':
       return {
         grade,
-        label: 'D-Rank',
-        tagline: 'Crate Digger • Back Tomorrow',
         badgeClass: 'border-rose-400/60 bg-rose-500/20',
         ringClass: 'border-rose-300/50 bg-rose-400/15',
         letterClass: 'text-rose-300',
@@ -117,13 +106,6 @@ function outcomeToEmoji(outcome: DuelOutcome): string {
   if (outcome === 'correct') return '🟢';
   if (outcome === 'timeout') return '⏱️';
   return '🔴';
-}
-
-function formatGuessLabel(guess: DuelGuess | undefined, outcome: DuelOutcome): string {
-  if (guess === 'UP') return 'Picked HIGHER';
-  if (guess === 'DOWN') return 'Picked LOWER';
-  if (guess === 'TIMEOUT' || outcome === 'timeout') return 'Timed Out';
-  return outcome === 'correct' ? 'Correct' : 'Wrong';
 }
 
 interface ResultsModalProps {
@@ -157,6 +139,7 @@ export function ResultsModal({
   onSelectCategory,
   onHome,
 }: ResultsModalProps) {
+  const { t, formatNumber, formatSeconds } = useI18n();
   const [showToast, setShowToast] = useState(false);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -190,19 +173,37 @@ export function ResultsModal({
     transform: [{ scale: badgeScale.value * badgeGlow.value }],
   }));
 
-  const categoryMeta = getCategoryMeta(category);
+  const categoryLabel = t.categories[category].label;
   const rankStyle = getRankStyle(score);
+  const rankCopy = t.results.ranks[rankStyle.grade];
   const emojiList = results.map(outcomeToEmoji);
   const emojiRow = emojiList.join('');
   const correctCount = results.filter((outcome) => outcome === 'correct').length;
 
+  const formatGuessLabel = (guess: DuelGuess | undefined, outcome: DuelOutcome): string => {
+    if (guess === 'UP') return t.results.pickedHigher;
+    if (guess === 'DOWN') return t.results.pickedLower;
+    if (guess === 'TIMEOUT' || outcome === 'timeout') return t.results.timedOut;
+    return outcome === 'correct' ? t.results.correct : t.results.wrong;
+  };
+
   const avgSpeedDisplay =
     answerTimesMs.length > 0
-      ? `${(answerTimesMs.reduce((sum, ms) => sum + ms, 0) / answerTimesMs.length / 1000).toFixed(2)}s`
+      ? formatSeconds(answerTimesMs.reduce((sum, ms) => sum + ms, 0) / answerTimesMs.length)
       : '—';
 
   const handleShare = async () => {
-    const shareText = `Chart Duel Daily ⚡ [${categoryMeta.label}]\nScore: ${score} (${rankStyle.label})\n${emojiRow}\nPlay at: https://chartduel.com`;
+    trackFeatureUsed('results_share', {
+      category,
+      rank_grade: rankStyle.grade,
+    });
+
+    const shareText = t.results.shareModalMessage({
+      category: categoryLabel,
+      formattedScore: formatNumber(score),
+      rankLabel: rankCopy.label,
+      emojiRow,
+    });
 
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
@@ -231,15 +232,15 @@ export function ResultsModal({
             {/* Header */}
             <View className="items-center gap-1.5">
               <Text className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-400">
-                Daily Duel Complete • {playDate}
+                {t.results.headerComplete(playDate)}
               </Text>
               <Text className="text-center text-sm font-extrabold text-white">
-                Category: {categoryMeta.label}
+                {t.results.categoryLabel(categoryLabel)}
               </Text>
               <View className="flex-row items-center gap-1.5 rounded-full border border-slate-700 bg-[#111827] px-3 py-1">
                 <Lock size={11} color="#94A3B8" />
                 <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                  1 Run Per Category/Day • Locked Until Tomorrow
+                  {t.results.lockNotice}
                 </Text>
               </View>
             </View>
@@ -260,11 +261,11 @@ export function ResultsModal({
               <View
                 className={`mt-3 rounded-full border px-3.5 py-1 ${rankStyle.pillClass}`}>
                 <Text className={`text-xs font-black uppercase tracking-widest ${rankStyle.pillTextClass}`}>
-                  {rankStyle.label}
+                  {rankCopy.label}
                 </Text>
               </View>
               <Text className="mt-1.5 text-xs font-medium text-slate-400">
-                {rankStyle.tagline}
+                {rankCopy.tagline}
               </Text>
             </View>
 
@@ -274,14 +275,14 @@ export function ResultsModal({
                 <View className="flex-row items-center gap-1.5">
                   <Trophy size={14} color="#4ADE80" />
                   <Text className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Final Score
+                    {t.results.finalScoreLabel}
                   </Text>
                 </View>
                 <Text className="mt-1 text-2xl font-black text-white">
-                  {score.toLocaleString()}
+                  {formatNumber(score)}
                 </Text>
                 <Text className="text-[11px] text-slate-500">
-                  {correctCount}/{results.length || 10} correct
+                  {t.results.correctCount(correctCount, results.length || 10)}
                 </Text>
               </View>
 
@@ -289,27 +290,27 @@ export function ResultsModal({
                 <View className="flex-row items-center gap-1.5">
                   <Clock size={14} color="#38BDF8" />
                   <Text className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Avg Speed
+                    {t.results.avgSpeedLabel}
                   </Text>
                 </View>
                 <Text className="mt-1 text-2xl font-black text-sky-300">
                   {avgSpeedDisplay}
                 </Text>
-                <Text className="text-[11px] text-slate-500">per card</Text>
+                <Text className="text-[11px] text-slate-500">{t.results.perCardLabel}</Text>
               </View>
             </View>
 
             {/* 10-Emoji Timeline Row (Tappable to inspect card) */}
             <View className="rounded-2xl border border-[#1E293B] bg-[#111827] p-3.5">
               <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">
-                Deck Timeline • Tap a Card to Inspect
+                {t.results.timelineTitle}
               </Text>
               <View className="flex-row flex-wrap items-center justify-center gap-1.5">
                 {emojiList.map((emoji, index) => (
                   <Pressable
                     key={index}
                     accessibilityRole="button"
-                    accessibilityLabel={`Inspect card ${index + 1}`}
+                    accessibilityLabel={t.results.inspectCardA11y(index + 1)}
                     onPress={() => onInspectCard(index)}
                     className="h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B] bg-[#090D16] hover:border-slate-500 active:scale-95">
                     <Text className="text-base">{emoji}</Text>
@@ -323,7 +324,7 @@ export function ResultsModal({
               <View className="flex-row items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3 py-2">
                 <Check size={15} color="#34D399" />
                 <Text className="text-xs font-extrabold text-emerald-200">
-                  Copied to clipboard!
+                  {t.results.copiedToast}
                 </Text>
               </View>
             )}
@@ -332,34 +333,34 @@ export function ResultsModal({
             <View className="gap-2.5">
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Share Results"
+                accessibilityLabel={t.results.shareResultsA11y}
                 onPress={handleShare}
                 className="items-center justify-center rounded-2xl border-b-4 border-emerald-700 bg-[#22C55E] py-4 hover:bg-[#16A34A] active:translate-y-0.5">
                 <Text className="text-base font-black tracking-wide text-[#052E16]">
-                  Share Results 📋
+                  {t.results.shareResultsButton}
                 </Text>
               </Pressable>
 
               <View className="flex-row gap-2.5">
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Inspect Cards"
+                  accessibilityLabel={t.results.inspectCardsButton}
                   onPress={() => onInspectCard(0)}
                   className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border border-sky-400/35 bg-sky-500/15 py-3 hover:bg-sky-500/25">
                   <Eye size={15} color="#7DD3FC" />
                   <Text className="text-xs font-extrabold uppercase tracking-wider text-sky-200">
-                    Inspect Cards
+                    {t.results.inspectCardsButton}
                   </Text>
                 </Pressable>
 
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Home"
+                  accessibilityLabel={t.results.homeButton}
                   onPress={onHome}
                   className="flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border border-[#1E293B] bg-[#111827] py-3 hover:bg-[#1E293B]">
                   <Home size={15} color="#E2E8F0" />
                   <Text className="text-xs font-extrabold uppercase tracking-wider text-slate-200">
-                    Home
+                    {t.results.homeButton}
                   </Text>
                 </Pressable>
               </View>
@@ -368,17 +369,18 @@ export function ResultsModal({
             {/* Switch Daily Category */}
             <View className="rounded-2xl border border-[#1E293B] bg-[#111827] p-3">
               <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">
-                Switch Today&apos;s Category
+                {t.results.switchCategoryTitle}
               </Text>
               <View className="flex-row gap-1.5">
                 {DUEL_CATEGORIES.map((cat) => {
                   const isCurrent = cat.id === category;
                   const isDone = Boolean(completedCategories[cat.id]);
+                  const catLabel = t.categories[cat.id].label;
                   return (
                     <Pressable
                       key={cat.id}
                       accessibilityRole="button"
-                      accessibilityLabel={`Switch to ${cat.label} category`}
+                      accessibilityLabel={t.results.switchCategoryA11y(catLabel)}
                       disabled={isCurrent}
                       onPress={() => onSelectCategory(cat.id)}
                       className={`flex-1 flex-row items-center justify-center gap-1 rounded-xl border py-2 ${
@@ -391,7 +393,7 @@ export function ResultsModal({
                         className={`text-[11px] font-extrabold ${
                           isCurrent ? 'text-emerald-200' : 'text-slate-300'
                         }`}>
-                        {cat.label}
+                        {catLabel}
                       </Text>
                     </Pressable>
                   );
@@ -404,9 +406,11 @@ export function ResultsModal({
               <View className="gap-2">
                 <View className="flex-row items-center justify-between">
                   <Text className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
-                    Round-by-Round Breakdown
+                    {t.results.roundBreakdownTitle}
                   </Text>
-                  <Text className="text-[11px] font-medium text-slate-500">Tap row to inspect</Text>
+                  <Text className="text-[11px] font-medium text-slate-500">
+                    {t.results.tapRowToInspect}
+                  </Text>
                 </View>
 
                 {matchups.map((matchup, idx) => {
@@ -416,16 +420,20 @@ export function ResultsModal({
                   const timeMs = answerTimesMs[idx];
                   const isTie = matchup.track_a.popularity === matchup.track_b.popularity;
                   const answerLabel = isTie
-                    ? 'TIE'
+                    ? t.results.answerTieShort
                     : matchup.correct_direction === 'UP'
-                      ? 'HIGHER'
-                      : 'LOWER';
+                      ? t.results.answerHigherShort
+                      : t.results.answerLowerShort;
 
                   return (
                     <Pressable
                       key={matchup.card_index}
                       accessibilityRole="button"
-                      accessibilityLabel={`Inspect round ${idx + 1}: ${matchup.track_a.title} vs ${matchup.track_b.title}`}
+                      accessibilityLabel={t.results.inspectRoundA11y(
+                        idx + 1,
+                        matchup.track_a.title,
+                        matchup.track_b.title
+                      )}
                       onPress={() => onInspectCard(idx)}
                       className="flex-row items-center justify-between gap-2 rounded-2xl border border-[#1E293B] bg-[#111827] px-3.5 py-2.5 hover:border-slate-600 active:scale-[0.99]">
                       <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
@@ -441,12 +449,14 @@ export function ResultsModal({
 
                         <View className="min-w-0 flex-1">
                           <Text className="text-xs font-bold text-white" numberOfLines={1}>
-                            #{idx + 1} {matchup.track_a.title} ({matchup.track_a.popularity}) vs{' '}
-                            {matchup.track_b.title} ({matchup.track_b.popularity})
+                            #{idx + 1} {matchup.track_a.title} ({matchup.track_a.popularity}){' '}
+                            {t.results.vsSeparator} {matchup.track_b.title} (
+                            {matchup.track_b.popularity})
                           </Text>
                           <Text className="mt-0.5 text-[11px] text-slate-400" numberOfLines={1}>
-                            {formatGuessLabel(guess, outcome)} • Ans: {answerLabel}
-                            {typeof timeMs === 'number' ? ` • ${(timeMs / 1000).toFixed(2)}s` : ''}
+                            {formatGuessLabel(guess, outcome)} • {t.results.answerPrefixShort}{' '}
+                            {answerLabel}
+                            {typeof timeMs === 'number' ? ` • ${formatSeconds(timeMs)}` : ''}
                           </Text>
                         </View>
                       </View>
@@ -459,7 +469,7 @@ export function ResultsModal({
                           {outcome === 'correct'
                             ? typeof pts === 'number'
                               ? `+${pts}`
-                              : 'Hit'
+                              : t.results.hitLabel
                             : '0'}
                         </Text>
                         <ChevronRight size={14} color="#64748B" />
@@ -475,12 +485,11 @@ export function ResultsModal({
               <View className="mb-1 flex-row items-center gap-1.5">
                 <Sparkles size={14} color="#A78BFA" />
                 <Text className="text-[11px] font-extrabold uppercase tracking-widest text-violet-300">
-                  Mobile Sneak Peek
+                  {t.results.mobileTeaserTitle}
                 </Text>
               </View>
               <Text className="text-xs leading-5 text-slate-300">
-                Coming Soon to iOS &amp; Android: Unlock Daily Re-Run Tokens, Multiplier Shields
-                🛡️, and 1-Tap Save to Spotify Playlist!
+                {t.results.mobileTeaserBody}
               </Text>
             </View>
           </ScrollView>
