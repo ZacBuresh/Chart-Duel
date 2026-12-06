@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { captureAppError } from '../services/monitoring';
 import {
   loadDailyDuelState,
   saveDailyDuelState,
@@ -138,8 +139,14 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
       setLastFeedback(null);
 
       if (!fetchedClash || fetchedClash.matchups.length === 0) {
+        const message = error ?? 'Could not load today’s live track deck.';
+        captureAppError(new Error(message), {
+          category,
+          playDate: todayDate,
+          source,
+        });
         setClash(null);
-        setLoadError(error ?? 'Could not load today’s live track deck.');
+        setLoadError(message);
         setStatus('idle');
         setHydratedKey(targetHydrationKey);
         return;

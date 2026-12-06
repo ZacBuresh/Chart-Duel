@@ -4,6 +4,12 @@ import { useEffect } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import * as Sentry from '@sentry/react-native';
+
+import { CrashFallback } from '@/components/chart-duel/crash-fallback';
+import { initMonitoring } from '../../services/monitoring';
+
+initMonitoring();
 
 const webViewportStyle: ViewStyle | undefined =
   Platform.OS === 'web'
@@ -25,7 +31,7 @@ const webShellStyle: ViewStyle | undefined =
       } as unknown as ViewStyle)
     : undefined;
 
-export default function RootLayout() {
+function RootLayout() {
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       document.title = 'Chart Duel — The Daily Spotify Popularity Battle';
@@ -38,13 +44,20 @@ export default function RootLayout() {
         className="flex-1 w-full max-w-[480px] mx-auto border border-[#1E293B] bg-[#090D16]"
         style={webShellStyle}>
         <StatusBar style="light" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: '#090D16' },
-          }}
-        />
+        <Sentry.ErrorBoundary
+          fallback={({ eventId, resetError }) => (
+            <CrashFallback eventId={eventId} resetError={resetError} />
+          )}>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: '#090D16' },
+            }}
+          />
+        </Sentry.ErrorBoundary>
       </View>
     </View>
   );
 }
+
+export default Sentry.wrap(RootLayout);

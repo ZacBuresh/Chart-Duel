@@ -21,6 +21,14 @@
         {
           "apiRoutes": true
         }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "organization": "chart-duel-games",
+          "project": "chart-duel"
+        }
       ]
     ],
     "experiments": {

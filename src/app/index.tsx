@@ -18,10 +18,12 @@ import {
   HelpCircle,
   Infinity as InfinityIcon,
   Lock,
+  MessageSquare,
   Play,
   QrCode,
 } from 'lucide-react-native';
 
+import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
 import { HowToPlayModal } from '@/components/chart-duel/how-to-play-modal';
 import {
   clearAllDailyDuelStates,
@@ -129,6 +131,7 @@ export default function HomeScreen() {
     rock: null,
   }));
   const [showHelp, setShowHelp] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
 
   const rotation = useSharedValue(0);
 
@@ -355,13 +358,45 @@ export default function HomeScreen() {
             />
           </View>
 
-          <Text className="text-center text-xs text-slate-500">
-            4 daily categories • 10.0s timer per card • 1 run per category/day
-          </Text>
+          <View className="gap-3 pt-1">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send feedback or report a bug"
+              onPress={() => setShowFeedback(true)}
+              className="flex-row items-center justify-between gap-3 rounded-2xl border border-[#1E293B] bg-[#111827] px-4 py-3.5 hover:border-emerald-500/40 hover:bg-[#162033]">
+              <View className="flex-1 flex-row items-center gap-3">
+                <View className="h-9 w-9 items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-500/10">
+                  <MessageSquare size={16} color="#4ADE80" />
+                </View>
+                <View className="flex-1">
+                  <Text className="text-sm font-extrabold text-white">
+                    Send Feedback or Report a Bug
+                  </Text>
+                  <Text className="text-xs text-slate-400">
+                    Share ideas, song issues, or bugs directly with the creator
+                  </Text>
+                </View>
+              </View>
+              <View className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-1">
+                <Text className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
+                  Write
+                </Text>
+              </View>
+            </Pressable>
+
+            <Text className="text-center text-xs text-slate-500">
+              4 daily categories • 10.0s timer per card • 1 run per category/day
+            </Text>
+          </View>
         </View>
       </ScrollView>
 
       <HowToPlayModal visible={showHelp} onClose={() => setShowHelp(false)} />
+      <FeedbackModal
+        visible={showFeedback}
+        onClose={() => setShowFeedback(false)}
+        screen="home"
+      />
     </SafeAreaView>
   );
 }
