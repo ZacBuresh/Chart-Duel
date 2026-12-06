@@ -28,15 +28,21 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="manifest" href="/manifest.json" />
 
         {/* Social & link previews */}
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://chartduelgame.com" />
         <meta property="og:title" content="Chart Duel" />
         <meta
           property="og:description"
           content="Daily higher-or-lower music chart popularity duel."
         />
-        <meta property="og:image" content="/og-icon.png" />
+        <meta property="og:image" content="https://chartduelgame.com/og-icon.png" />
         <meta name="twitter:card" content="summary" />
         <meta name="twitter:title" content="Chart Duel" />
-        <meta name="twitter:image" content="/og-icon.png" />
+        <meta
+          name="twitter:description"
+          content="Daily higher-or-lower music chart popularity duel."
+        />
+        <meta name="twitter:image" content="https://chartduelgame.com/og-icon.png" />
 
         <ScrollViewStyleReset />
         {headNodes}

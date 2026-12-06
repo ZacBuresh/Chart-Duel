@@ -14,7 +14,9 @@ import * as Linking from 'expo-linking';
 import {
   AlertCircle,
   Bug,
+  Check,
   CheckCircle2,
+  Copy,
   Lightbulb,
   Mail,
   MessageSquare,
@@ -67,6 +69,7 @@ function FeedbackModalBody({
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [result, setResult] = useState<SubmitFeedbackResult | null>(null);
+  const [copiedEmail, setCopiedEmail] = useState(false);
 
   const feedbackEmail = getFeedbackEmail();
   const activeTopicCopy = t.feedback.topics[topic];
@@ -131,6 +134,19 @@ function FeedbackModalBody({
       await Linking.openURL(mailtoUrl);
     } catch {
       setErrorText(t.feedback.errorOpenEmailApp(feedbackEmail ?? ''));
+    }
+  };
+
+  const handleCopyEmail = async () => {
+    if (!feedbackEmail) return;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(feedbackEmail);
+        setCopiedEmail(true);
+        setTimeout(() => setCopiedEmail(false), 2000);
+      } catch {
+        setErrorText(t.feedback.errorOpenEmailApp(feedbackEmail));
+      }
     }
   };
 
@@ -315,20 +331,42 @@ function FeedbackModalBody({
                   </Text>
                 </Pressable>
 
-                {/* Optional Direct Email Fallback */}
+                {/* Optional Direct Email Fallback + One-Tap Copy */}
                 {feedbackEmail ? (
-                  <Pressable
-                    accessibilityRole="link"
-                    accessibilityLabel={t.feedback.emailDirectA11y(feedbackEmail)}
-                    onPress={handleOpenEmail}
-                    className="flex-row items-center justify-center gap-2 rounded-2xl border border-[#1E293B] bg-[#090D16] px-4 py-3 hover:bg-[#1E293B]/60">
-                    <Mail size={14} color="#94A3B8" />
-                    <Text className="text-xs font-bold text-slate-300">
-                      {t.feedback.emailDirectPrefix}
-                      <Text className="text-emerald-300">{feedbackEmail}</Text>
-                      {t.feedback.emailDirectSuffix}
-                    </Text>
-                  </Pressable>
+                  <View className="flex-row items-stretch gap-2">
+                    <Pressable
+                      accessibilityRole="link"
+                      accessibilityLabel={t.feedback.emailDirectA11y(feedbackEmail)}
+                      onPress={handleOpenEmail}
+                      className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-[#1E293B] bg-[#090D16] px-3.5 py-3 hover:bg-[#1E293B]/60">
+                      <Mail size={14} color="#94A3B8" />
+                      <Text className="text-xs font-bold text-slate-300" numberOfLines={1}>
+                        {t.feedback.emailDirectPrefix}
+                        <Text className="text-emerald-300">{feedbackEmail}</Text>
+                        {t.feedback.emailDirectSuffix}
+                      </Text>
+                    </Pressable>
+
+                    {Platform.OS === 'web' ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t.feedback.copyEmailA11y(feedbackEmail)}
+                        onPress={handleCopyEmail}
+                        className="flex-row items-center justify-center gap-1 rounded-2xl border border-[#1E293B] bg-[#090D16] px-3 py-3 hover:bg-[#1E293B]/60">
+                        {copiedEmail ? (
+                          <Check size={13} color="#4ADE80" />
+                        ) : (
+                          <Copy size={13} color="#94A3B8" />
+                        )}
+                        <Text
+                          className={`text-xs font-extrabold ${
+                            copiedEmail ? 'text-emerald-300' : 'text-slate-300'
+                          }`}>
+                          {copiedEmail ? t.feedback.copiedEmailButton : t.feedback.copyEmailButton}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                 ) : __DEV__ ? (
                   <Text className="text-center text-[11px] text-slate-500">
                     {t.feedback.devMailtoTip}

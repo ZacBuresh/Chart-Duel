@@ -201,7 +201,11 @@ if (hasAuthToken) {
     `[Sentry] Finalized release ${release}, uploaded source maps, and cleaned ${removedCount} .map file(s) from dist/.`
   );
 } else {
-  console.log(
-    '[Sentry] Skipping release creation & source map upload (set SENTRY_AUTH_TOKEN in Vercel to enable).'
-  );
+  const msg =
+    '[Sentry] Skipping release creation & source map upload (set SENTRY_AUTH_TOKEN in Vercel to enable).';
+  if (environment === 'production') {
+    console.warn(`⚠️  ${msg} Production stack traces will be minified until SENTRY_AUTH_TOKEN is configured.`);
+  } else {
+    console.log(msg);
+  }
 }

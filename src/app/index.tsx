@@ -160,7 +160,7 @@ export default function HomeScreen() {
                 <View className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl border border-emerald-400/35 bg-[#090D16]">
                   <Image
                     source={appIcon}
-                    accessibilityLabel="Chart Duel logo"
+                    accessibilityLabel={t.home.logoA11y}
                     style={{ width: '100%', height: '100%' }}
                     contentFit="cover"
                   />

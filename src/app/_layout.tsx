@@ -1,14 +1,13 @@
 import '../global.css';
 
-import { useEffect } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
-import { Stack, useNavigationContainerRef } from 'expo-router';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
 
 import { CrashFallback } from '@/components/chart-duel/crash-fallback';
 import { LanguageProvider } from '@/i18n';
-import { initMonitoring, registerNavigationContainer } from '../../services/monitoring';
+import { initMonitoring } from '../../services/monitoring';
 
 initMonitoring();
 
@@ -33,12 +32,6 @@ const webShellStyle: ViewStyle | undefined =
     : undefined;
 
 function RootLayout() {
-  const navigationRef = useNavigationContainerRef();
-
-  useEffect(() => {
-    return registerNavigationContainer(navigationRef);
-  }, [navigationRef]);
-
   return (
     <LanguageProvider>
       <View className="flex-1 w-full bg-[#090D16]" style={webViewportStyle}>

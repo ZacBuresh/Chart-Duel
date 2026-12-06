@@ -46,7 +46,7 @@ export function TrackCard({
   snippetProgress = 0,
   onToggleSnippet,
 }: TrackCardProps) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const imageFailed = failedUrl === track.album_art_url;
 
@@ -127,7 +127,7 @@ export function TrackCard({
               }`}>
               {isCorrect
                 ? pointsAwarded !== null
-                  ? t.trackCard.pointsBadge(pointsAwarded)
+                  ? t.trackCard.pointsBadge(formatNumber(pointsAwarded))
                   : t.trackCard.correct
                 : isTimeout
                   ? t.trackCard.timedOut

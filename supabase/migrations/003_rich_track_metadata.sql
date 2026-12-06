@@ -10,19 +10,22 @@ ALTER TABLE public.tracks
   ADD COLUMN IF NOT EXISTS isrc text,
   ADD COLUMN IF NOT EXISTS popularity_source text DEFAULT 'spotify';
 
--- Optional: Schedule daily deck generation at 00:05 UTC via pg_cron + pg_net
--- (Uncomment after deploying the `generate-daily-duels` Supabase Edge Function
--- and setting your project URL & service role key in Vault.)
+-- Optional: Schedule daily deck generation at 00:05 UTC via pg_cron + pg_net.
+-- Note: `generate-daily-duels` automatically generates BOTH today (UTC) and
+-- tomorrow (UTC + 1 day) so players in UTC+1..UTC+14 always hit cached decks.
+-- Store `project_url` and `cron_secret` (matching the Edge Function's CRON_SECRET)
+-- in Supabase Vault first, then uncomment and run:
 --
 -- SELECT cron.schedule(
 --   'generate-chart-duel-daily-decks',
 --   '5 0 * * *',
 --   $$
 --   SELECT net.http_post(
---     url := 'https://<YOUR_PROJECT_REF>.supabase.co/functions/v1/generate-daily-duels',
+--     url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'project_url')
+--            || '/functions/v1/generate-daily-duels',
 --     headers := jsonb_build_object(
 --       'Content-Type', 'application/json',
---       'Authorization', 'Bearer <YOUR_SERVICE_ROLE_KEY>'
+--       'x-cron-secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'cron_secret')
 --     ),
 --     body := '{}'::jsonb
 --   );

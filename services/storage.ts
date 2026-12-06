@@ -55,6 +55,7 @@ const DAILY_DUEL_KEY_PREFIX = 'chart_duel_daily_';
 const AUDIO_PREFS_KEY = 'chart_duel_audio_prefs';
 const LANGUAGE_PREF_KEY = 'chart_duel_language';
 const RETENTION_PROFILE_KEY = 'chart_duel_retention';
+const ANON_USER_ID_KEY = 'chart_duel_anon_id';
 export const DEFAULT_AUDIO_VOLUME = 0.5;
 
 function getBrowserLocalStorage(): Storage | null {
@@ -241,6 +242,32 @@ export function loadLanguagePreference(): AppLanguage | null {
 
 export function saveLanguagePreference(language: AppLanguage): void {
   setStorageItem(LANGUAGE_PREF_KEY, language);
+}
+
+/**
+ * Returns a privacy-safe, opaque random ID stored locally in the browser so
+ * crash reporting can measure Users Impacted without collecting any PII.
+ */
+export function getOrCreateAnonymousUserId(): string | null {
+  const storage = getBrowserLocalStorage();
+  if (!storage) return null;
+
+  try {
+    const existing = storage.getItem(ANON_USER_ID_KEY);
+    if (existing && /^[a-z0-9-]{8,64}$/i.test(existing)) {
+      return existing;
+    }
+
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `anon-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+    storage.setItem(ANON_USER_ID_KEY, generated);
+    return generated;
+  } catch {
+    return null;
+  }
 }
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;

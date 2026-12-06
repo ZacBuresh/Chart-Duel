@@ -10,6 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -17,6 +18,7 @@ import {
   Eye,
   Home,
   Lock,
+  MessageSquare,
   Sparkles,
   Trophy,
   XCircle,
@@ -122,6 +124,7 @@ interface ResultsModalProps {
   onInspectCard: (cardIndex: number) => void;
   onSelectCategory: (category: DuelCategory) => void;
   onHome: () => void;
+  onOpenFeedback?: () => void;
 }
 
 export function ResultsModal({
@@ -138,9 +141,10 @@ export function ResultsModal({
   onInspectCard,
   onSelectCategory,
   onHome,
+  onOpenFeedback,
 }: ResultsModalProps) {
-  const { t, formatNumber, formatSeconds } = useI18n();
-  const [showToast, setShowToast] = useState(false);
+  const { t, formatNumber, formatSeconds, formatIsoDate } = useI18n();
+  const [toastStatus, setToastStatus] = useState<'copied' | 'failed' | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const badgeScale = useSharedValue(0.75);
@@ -205,20 +209,22 @@ export function ResultsModal({
       emojiRow,
     });
 
+    let copiedOk = false;
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(shareText);
+        copiedOk = true;
       } catch {
-        // Clipboard access may be restricted in non-interactive browser contexts
+        copiedOk = false;
       }
     }
 
-    setShowToast(true);
+    setToastStatus(copiedOk ? 'copied' : 'failed');
     if (toastTimeoutRef.current !== null) {
       clearTimeout(toastTimeoutRef.current);
     }
     toastTimeoutRef.current = setTimeout(() => {
-      setShowToast(false);
+      setToastStatus(null);
     }, 2500);
   };
 
@@ -232,7 +238,7 @@ export function ResultsModal({
             {/* Header */}
             <View className="items-center gap-1.5">
               <Text className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-400">
-                {t.results.headerComplete(playDate)}
+                {t.results.headerComplete(formatIsoDate(playDate))}
               </Text>
               <Text className="text-center text-sm font-extrabold text-white">
                 {t.results.categoryLabel(categoryLabel)}
@@ -319,12 +325,20 @@ export function ResultsModal({
               </View>
             </View>
 
-            {/* Copied Toast */}
-            {showToast && (
+            {/* Copied / Failed Toast */}
+            {toastStatus === 'copied' && (
               <View className="flex-row items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3 py-2">
                 <Check size={15} color="#34D399" />
                 <Text className="text-xs font-extrabold text-emerald-200">
                   {t.results.copiedToast}
+                </Text>
+              </View>
+            )}
+            {toastStatus === 'failed' && (
+              <View className="flex-row items-center justify-center gap-2 rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-2">
+                <AlertCircle size={15} color="#FB7185" />
+                <Text className="text-xs font-extrabold text-rose-200">
+                  {t.results.clipboardFailedToast}
                 </Text>
               </View>
             )}
@@ -468,7 +482,7 @@ export function ResultsModal({
                           }`}>
                           {outcome === 'correct'
                             ? typeof pts === 'number'
-                              ? `+${pts}`
+                              ? `+${formatNumber(pts)}`
                               : t.results.hitLabel
                             : '0'}
                         </Text>
@@ -492,6 +506,19 @@ export function ResultsModal({
                 {t.results.mobileTeaserBody}
               </Text>
             </View>
+
+            {onOpenFeedback ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.results.reportFeedbackButton}
+                onPress={onOpenFeedback}
+                className="flex-row items-center justify-center gap-2 rounded-2xl border border-[#1E293B] bg-[#111827] py-3 hover:border-emerald-500/40 hover:bg-[#162033]">
+                <MessageSquare size={14} color="#4ADE80" />
+                <Text className="text-xs font-extrabold text-slate-200">
+                  {t.results.reportFeedbackButton}
+                </Text>
+              </Pressable>
+            ) : null}
           </ScrollView>
         </View>
       </View>

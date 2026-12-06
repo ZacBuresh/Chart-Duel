@@ -19,7 +19,8 @@
       [
         "expo-router",
         {
-          "apiRoutes": true
+          "apiRoutes": true,
+          "origin": "https://chartduelgame.com"
         }
       ],
       [

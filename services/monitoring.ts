@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 
 import {
+  getOrCreateAnonymousUserId,
   recordRetentionDuelCompleted,
   recordRetentionVisit,
   type AppLanguage,
@@ -51,50 +52,15 @@ const TOPIC_LABELS: Record<FeedbackTopic, string> = {
   other: 'General Feedback',
 };
 
-let monitoringInitialized = false;
-let sessionMetricsRecorded = false;
-let pageHideFlushBound = false;
+const SENTRY_INIT_GLOBAL_KEY = '__CHART_DUEL_SENTRY_INITIALIZED__';
+const PAGE_HIDE_GLOBAL_KEY = '__CHART_DUEL_SENTRY_PAGEHIDE_BOUND__';
 
-export const navigationIntegration = Sentry.reactNavigationIntegration({
-  enableTimeToInitialDisplay: Platform.OS !== 'web',
-});
+let sessionMetricsRecorded = false;
 
 const TRACE_PROPAGATION_TARGETS: (string | RegExp)[] = [
-  /^\//,
-  /^https?:\/\/localhost(?::\d+)?\//,
+  /^\/api\/(?!monitoring(?:\/|$|\?))/,
+  /^https?:\/\/localhost(?::\d+)?\/api\/(?!monitoring(?:\/|$|\?))/,
 ];
-
-export function registerNavigationContainer(
-  navigationRef: { current: unknown } | null | undefined
-): () => void {
-  if (!navigationRef || !isSentryConfigured()) {
-    return () => {};
-  }
-
-  let cancelled = false;
-  let timerId: ReturnType<typeof setTimeout> | null = null;
-  const startedAt = Date.now();
-
-  const tryRegister = () => {
-    if (cancelled) return;
-    if (navigationRef.current) {
-      navigationIntegration.registerNavigationContainer(navigationRef);
-      return;
-    }
-    if (Date.now() - startedAt < 5000) {
-      timerId = setTimeout(tryRegister, 50);
-    }
-  };
-
-  tryRegister();
-
-  return () => {
-    cancelled = true;
-    if (timerId !== null) {
-      clearTimeout(timerId);
-    }
-  };
-}
 
 export function getAppVersion(): string {
   return Constants.expoConfig?.version ?? '1.0.0';
@@ -124,16 +90,19 @@ export function getFeedbackTopicLabel(topic: FeedbackTopic): string {
 }
 
 export function initMonitoring(): void {
-  if (monitoringInitialized) return;
   if (Platform.OS === 'web' && typeof window === 'undefined') return;
-  monitoringInitialized = true;
+
+  const scope = globalThis as Record<string, unknown>;
+  if (scope[SENTRY_INIT_GLOBAL_KEY] || Sentry.getClient()) {
+    return;
+  }
+  scope[SENTRY_INIT_GLOBAL_KEY] = true;
 
   if (!isSentryConfigured()) {
     return;
   }
 
   const integrations = [
-    navigationIntegration,
     Sentry.expoRouterIntegration({
       enableTimeToInitialDisplay: Platform.OS !== 'web',
     }),
@@ -150,6 +119,7 @@ export function initMonitoring(): void {
 
   Sentry.init({
     dsn: SENTRY_DSN,
+    tunnel: Platform.OS === 'web' ? '/api/monitoring' : undefined,
     enabled: true,
     environment,
     release: getAppRelease(),
@@ -172,8 +142,13 @@ export function initMonitoring(): void {
 
   Sentry.setAttribute('app.platform', Platform.OS);
 
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && !pageHideFlushBound) {
-    pageHideFlushBound = true;
+  const anonId = getOrCreateAnonymousUserId();
+  if (anonId) {
+    Sentry.setUser({ id: anonId });
+  }
+
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && !scope[PAGE_HIDE_GLOBAL_KEY]) {
+    scope[PAGE_HIDE_GLOBAL_KEY] = true;
     const flushPending = () => {
       void Sentry.flush();
     };
@@ -262,7 +237,6 @@ export function trackAppSessionAndRetention(input: {
   if (visit.isFirstVisitToday) {
     Sentry.metrics.count('app.daily_active_user', 1, {
       attributes: {
-        play_date: input.playDate,
         user_type: userType,
         language: input.language,
         days_since_first_seen_bucket: daysBucket,
@@ -343,7 +317,6 @@ export function trackDailyDuelStarted(input: {
   Sentry.metrics.count('duel.started', 1, {
     attributes: {
       category: input.category,
-      play_date: input.playDate,
       resumed: input.resumed,
     },
   });
@@ -375,7 +348,6 @@ export function trackDailyDuelCompleted(input: {
   Sentry.metrics.count('duel.completed', 1, {
     attributes: {
       category: input.category,
-      play_date: input.playDate,
       rank_grade: rankGrade,
       data_source: input.dataSource,
       categories_completed_today: input.categoriesCompletedToday,
@@ -386,7 +358,6 @@ export function trackDailyDuelCompleted(input: {
   Sentry.metrics.distribution('duel.score', input.score, {
     attributes: {
       category: input.category,
-      play_date: input.playDate,
       rank_grade: rankGrade,
     },
   });
@@ -394,14 +365,12 @@ export function trackDailyDuelCompleted(input: {
   Sentry.metrics.distribution('duel.correct_count', input.correctCount, {
     attributes: {
       category: input.category,
-      play_date: input.playDate,
     },
   });
 
   Sentry.metrics.distribution('duel.timeout_count', input.timeoutCount, {
     attributes: {
       category: input.category,
-      play_date: input.playDate,
     },
   });
 
@@ -410,7 +379,6 @@ export function trackDailyDuelCompleted(input: {
       unit: 'millisecond',
       attributes: {
         category: input.category,
-        play_date: input.playDate,
       },
     });
   }
@@ -494,8 +462,8 @@ export async function submitPlayerFeedback(
     Platform.OS === 'web' && typeof window !== 'undefined'
       ? window.location.href
       : undefined;
-  const associatedEventId =
-    input.associatedEventId?.trim() || Sentry.lastEventId() || undefined;
+  // Only link an error event when explicitly provided (e.g. from CrashFallback)
+  const associatedEventId = input.associatedEventId?.trim() || undefined;
 
   if (!isSentryConfigured()) {
     if (__DEV__) {

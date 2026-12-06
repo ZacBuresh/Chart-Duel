@@ -16,8 +16,8 @@ export interface UseAudioSnippetReturn {
   isMuted: boolean;
   setVolume: (nextVolume: number) => void;
   toggleMute: () => void;
-  playTrack: (trackId: string, previewUrl?: string | null) => void;
-  toggleTrack: (trackId: string, previewUrl?: string | null) => void;
+  playTrack: (trackId: string, previewUrl?: string | null, deezerId?: number | null) => void;
+  toggleTrack: (trackId: string, previewUrl?: string | null, deezerId?: number | null) => void;
   stop: () => void;
 }
 
@@ -53,11 +53,17 @@ export function sliderToAudioGain(sliderVolume: number): number {
 export function useAudioSnippet(): UseAudioSnippetReturn {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeTrackIdRef = useRef<string | null>(null);
+  const activeDeezerIdRef = useRef<number | null>(null);
+  const refreshedTrackIdsRef = useRef<Set<string>>(new Set());
   const volumeRef = useRef(DEFAULT_AUDIO_VOLUME);
   const lastNonZeroVolumeRef = useRef(DEFAULT_AUDIO_VOLUME);
   const isMutedRef = useRef(false);
   const pausedByMuteRef = useRef(false);
-  const pendingTrackRef = useRef<{ trackId: string; previewUrl: string } | null>(null);
+  const pendingTrackRef = useRef<{
+    trackId: string;
+    previewUrl: string;
+    deezerId?: number | null;
+  } | null>(null);
   const playbackSpanRef = useRef<Sentry.Span | null>(null);
   const playbackTriggerRef = useRef<'auto' | 'manual' | 'unmute'>('auto');
 
@@ -101,6 +107,7 @@ export function useAudioSnippet(): UseAudioSnippetReturn {
       audio.currentTime = 0;
     }
     activeTrackIdRef.current = null;
+    activeDeezerIdRef.current = null;
     pausedByMuteRef.current = false;
     pendingTrackRef.current = null;
     setActiveTrackId(null);
@@ -136,9 +143,52 @@ export function useAudioSnippet(): UseAudioSnippetReturn {
         finishPlaybackSpan('playing');
       });
       el.addEventListener('error', () => {
+        const failedTrackId = activeTrackIdRef.current;
+        const failedDeezerId = activeDeezerIdRef.current;
+        const failedSrc = el.src;
+        const isDeezerUrl = /dzcdn\.net|hdnea=/i.test(failedSrc);
+
+        // Transparently refresh expired Deezer signed preview URLs once via /api/preview-refresh
+        if (
+          failedTrackId &&
+          failedDeezerId &&
+          isDeezerUrl &&
+          !refreshedTrackIdsRef.current.has(failedTrackId)
+        ) {
+          refreshedTrackIdsRef.current.add(failedTrackId);
+          void fetch(`/api/preview-refresh?deezerId=${encodeURIComponent(String(failedDeezerId))}`)
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data: { previewUrl?: string } | null) => {
+              const freshUrl = data?.previewUrl?.trim();
+              if (
+                freshUrl &&
+                audioRef.current === el &&
+                activeTrackIdRef.current === failedTrackId &&
+                !isMutedRef.current
+              ) {
+                el.src = freshUrl;
+                el.currentTime = 0;
+                el.volume = sliderToAudioGain(volumeRef.current);
+                el.muted = false;
+                void el.play().catch(() => {
+                  finishPlaybackSpan('autoplay_blocked');
+                  setIsPlaying(false);
+                });
+                return;
+              }
+              finishPlaybackSpan('error');
+              setIsPlaying(false);
+            })
+            .catch(() => {
+              finishPlaybackSpan('error');
+              setIsPlaying(false);
+            });
+          return;
+        }
+
         finishPlaybackSpan('error');
         Sentry.logger.warn('Audio snippet failed to load or play', {
-          track_id: activeTrackIdRef.current ?? 'unknown',
+          track_id: failedTrackId ?? 'unknown',
           audio_trigger: playbackTriggerRef.current,
           media_error_code: el.error?.code ?? 0,
           is_muted: isMutedRef.current,
@@ -152,7 +202,12 @@ export function useAudioSnippet(): UseAudioSnippetReturn {
   }, [finishPlaybackSpan]);
 
   const startPlayback = useCallback(
-    (trackId: string, previewUrl: string, trigger: 'auto' | 'unmute' = 'auto') => {
+    (
+      trackId: string,
+      previewUrl: string,
+      trigger: 'auto' | 'unmute' = 'auto',
+      deezerId?: number | null
+    ) => {
       const audio = ensureAudio();
       if (!audio) return;
 
@@ -161,6 +216,7 @@ export function useAudioSnippet(): UseAudioSnippetReturn {
         audio.src = previewUrl;
         audio.currentTime = 0;
         activeTrackIdRef.current = trackId;
+        activeDeezerIdRef.current = deezerId ?? null;
         setActiveTrackId(trackId);
         setProgress(0);
       }
@@ -184,14 +240,14 @@ export function useAudioSnippet(): UseAudioSnippetReturn {
   );
 
   const playTrack = useCallback(
-    (trackId: string, previewUrl?: string | null) => {
+    (trackId: string, previewUrl?: string | null, deezerId?: number | null) => {
       if (!previewUrl) {
         stop();
         return;
       }
 
       if (isMutedRef.current || volumeRef.current <= 0) {
-        pendingTrackRef.current = { trackId, previewUrl };
+        pendingTrackRef.current = { trackId, previewUrl, deezerId };
         pausedByMuteRef.current = false;
         const audio = audioRef.current;
         if (audio) {
@@ -199,6 +255,7 @@ export function useAudioSnippet(): UseAudioSnippetReturn {
           audio.currentTime = 0;
         }
         activeTrackIdRef.current = null;
+        activeDeezerIdRef.current = null;
         setActiveTrackId(null);
         setIsPlaying(false);
         setProgress(0);
@@ -207,13 +264,13 @@ export function useAudioSnippet(): UseAudioSnippetReturn {
 
       pendingTrackRef.current = null;
       pausedByMuteRef.current = false;
-      startPlayback(trackId, previewUrl);
+      startPlayback(trackId, previewUrl, 'auto', deezerId);
     },
     [startPlayback, stop]
   );
 
   const toggleTrack = useCallback(
-    (trackId: string, previewUrl?: string | null) => {
+    (trackId: string, previewUrl?: string | null, deezerId?: number | null) => {
       if (!previewUrl) return;
       const audio = ensureAudio();
       if (!audio) return;
@@ -245,6 +302,7 @@ export function useAudioSnippet(): UseAudioSnippetReturn {
         audio.src = previewUrl;
         audio.currentTime = 0;
         activeTrackIdRef.current = trackId;
+        activeDeezerIdRef.current = deezerId ?? null;
         setActiveTrackId(trackId);
         setProgress(0);
       }
@@ -303,7 +361,7 @@ export function useAudioSnippet(): UseAudioSnippetReturn {
         } else if (pendingTrackRef.current) {
           const pending = pendingTrackRef.current;
           pendingTrackRef.current = null;
-          startPlayback(pending.trackId, pending.previewUrl, 'unmute');
+          startPlayback(pending.trackId, pending.previewUrl, 'unmute', pending.deezerId);
         }
       }
     },

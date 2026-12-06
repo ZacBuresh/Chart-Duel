@@ -315,27 +315,29 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
       });
       setStatus('feedback');
 
+      const nextIndex = cardIdx + 1;
+      const isCompleted = nextIndex >= matchups.length;
+      const persistedCardIndex = isCompleted ? matchups.length - 1 : nextIndex;
+
+      // Persist immediately on guess so closing/refreshing during the feedback flash
+      // can neither lose progress nor undo an incorrect answer.
+      saveDailyDuelState({
+        playDate: playDateRef.current,
+        category: categoryRef.current,
+        currentCardIndex: persistedCardIndex,
+        score: nextScore,
+        comboMultiplier: nextCombo,
+        results: nextResults,
+        guesses: nextGuesses,
+        pointsByCard: nextPointsByCard,
+        answerTimesMs: nextAnswerTimesMs,
+        completed: isCompleted,
+        updatedAt: new Date().toISOString(),
+      });
+
       clearFeedbackTimeout();
       feedbackTimeoutRef.current = setTimeout(() => {
         feedbackTimeoutRef.current = null;
-        const nextIndex = cardIdx + 1;
-        const isCompleted = nextIndex >= matchups.length;
-        const persistedCardIndex = isCompleted ? matchups.length - 1 : nextIndex;
-
-        saveDailyDuelState({
-          playDate: playDateRef.current,
-          category: categoryRef.current,
-          currentCardIndex: persistedCardIndex,
-          score: nextScore,
-          comboMultiplier: nextCombo,
-          results: nextResults,
-          guesses: nextGuesses,
-          pointsByCard: nextPointsByCard,
-          answerTimesMs: nextAnswerTimesMs,
-          completed: isCompleted,
-          updatedAt: new Date().toISOString(),
-        });
-
         submittingRef.current = false;
         setLastFeedback(null);
 

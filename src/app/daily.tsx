@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 
+import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
 import { TrackCard } from '@/components/chart-duel/track-card';
 import { VolumeControl } from '@/components/chart-duel/volume-control';
 import { useI18n } from '@/i18n';
@@ -89,6 +90,7 @@ export default function DailyDuelScreen() {
     active: boolean;
     index: number;
   }>({ category, active: false, index: 0 });
+  const [showFeedback, setShowFeedback] = useState(false);
 
   const isCompleted = isHydrated && status === 'completed';
   const isInspectingCards = inspectState.category === category && inspectState.active;
@@ -107,11 +109,16 @@ export default function DailyDuelScreen() {
     if (!isHydrated) return;
 
     if (status === 'playing' && currentMatchup?.track_b.preview_url) {
-      playTrack(currentMatchup.track_b.id, currentMatchup.track_b.preview_url);
+      playTrack(
+        currentMatchup.track_b.id,
+        currentMatchup.track_b.preview_url,
+        currentMatchup.track_b.deezer_id
+      );
     } else if (status === 'completed' && showResultsModal) {
       stopAudio();
     }
   }, [
+    currentMatchup?.track_b.deezer_id,
     currentMatchup?.track_b.id,
     currentMatchup?.track_b.preview_url,
     isHydrated,
@@ -154,27 +161,40 @@ export default function DailyDuelScreen() {
   }, [category, isMuted, toggleMute]);
 
   const handleToggleTrackSnippet = useCallback(
-    (role: 'anchor' | 'challenger', trackId: string, previewUrl: string) => {
+    (
+      role: 'anchor' | 'challenger',
+      trackId: string,
+      previewUrl: string,
+      deezerId?: number | null
+    ) => {
       const willPause = isSnippetPlaying && activeTrackId === trackId;
       trackFeatureUsed('audio_snippet_toggle', {
         action: willPause ? 'pause' : 'play',
         role,
         category,
       });
-      toggleTrack(trackId, previewUrl);
+      toggleTrack(trackId, previewUrl, deezerId);
     },
     [activeTrackId, category, isSnippetPlaying, toggleTrack]
   );
 
-  // Desktop keyboard shortcuts:
-  // - Playing: ArrowUp/W for HIGHER, ArrowDown/S for LOWER
-  // - Inspecting completed duel: ArrowLeft/A for Prev, ArrowRight/D for Next, R/Escape for Summary
+  // Desktop keyboard shortcuts (QWERTY + French AZERTY):
+  // - Playing: ArrowUp/W/Z for HIGHER, ArrowDown/S for LOWER
+  // - Inspecting completed duel: ArrowLeft/A/Q for Prev, ArrowRight/D for Next, R/Escape for Summary
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (showFeedback) return;
+
       if (isHydrated && status === 'playing') {
-        if (event.key === 'ArrowUp' || event.key === 'w' || event.key === 'W') {
+        if (
+          event.key === 'ArrowUp' ||
+          event.key === 'w' ||
+          event.key === 'W' ||
+          event.key === 'z' ||
+          event.key === 'Z'
+        ) {
           event.preventDefault();
           submitGuess('UP');
         } else if (event.key === 'ArrowDown' || event.key === 's' || event.key === 'S') {
@@ -185,7 +205,13 @@ export default function DailyDuelScreen() {
       }
 
       if (isCompleted && isInspectingCards) {
-        if (event.key === 'ArrowLeft' || event.key === 'a' || event.key === 'A') {
+        if (
+          event.key === 'ArrowLeft' ||
+          event.key === 'a' ||
+          event.key === 'A' ||
+          event.key === 'q' ||
+          event.key === 'Q'
+        ) {
           event.preventDefault();
           setInspectState((prev) => ({
             category,
@@ -211,7 +237,16 @@ export default function DailyDuelScreen() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [category, isCompleted, isHydrated, isInspectingCards, matchups.length, status, submitGuess]);
+  }, [
+    category,
+    isCompleted,
+    isHydrated,
+    isInspectingCards,
+    matchups.length,
+    showFeedback,
+    status,
+    submitGuess,
+  ]);
 
   const totalCards = matchups.length || 10;
   const clampedInspectIndex = Math.max(0, Math.min(inspectIndex, Math.max(0, totalCards - 1)));
@@ -485,7 +520,8 @@ export default function DailyDuelScreen() {
                           handleToggleTrackSnippet(
                             'anchor',
                             activeMatchup.track_a.id,
-                            activeMatchup.track_a.preview_url!
+                            activeMatchup.track_a.preview_url!,
+                            activeMatchup.track_a.deezer_id
                           )
                       : undefined
                   }
@@ -531,7 +567,8 @@ export default function DailyDuelScreen() {
                           handleToggleTrackSnippet(
                             'challenger',
                             activeMatchup.track_b.id,
-                            activeMatchup.track_b.preview_url!
+                            activeMatchup.track_b.preview_url!,
+                            activeMatchup.track_b.deezer_id
                           )
                       : undefined
                   }
@@ -677,7 +714,7 @@ export default function DailyDuelScreen() {
 
       {isCompleted && (
         <ResultsModal
-          visible={showResultsModal}
+          visible={showResultsModal && !showFeedback}
           category={category}
           completedCategories={completedCategories}
           playDate={activePlayDate}
@@ -693,8 +730,19 @@ export default function DailyDuelScreen() {
             stopAudio();
             router.replace('/');
           }}
+          onOpenFeedback={() => {
+            trackFeatureUsed('feedback_open', { screen: 'results', category });
+            setShowFeedback(true);
+          }}
         />
       )}
+
+      <FeedbackModal
+        visible={showFeedback}
+        onClose={() => setShowFeedback(false)}
+        initialTopic="song"
+        screen="results"
+      />
     </SafeAreaView>
   );
 }

@@ -25,9 +25,9 @@ interface ResultsViewProps {
 
 function getRankGrade(score: number): 'S' | 'A' | 'B' | 'C' | 'D' {
   if (score >= 9000) return 'S';
-  if (score >= 7000) return 'A';
-  if (score >= 5000) return 'B';
-  if (score >= 3000) return 'C';
+  if (score >= 8000) return 'A';
+  if (score >= 6500) return 'B';
+  if (score >= 5000) return 'C';
   return 'D';
 }
 

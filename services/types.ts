@@ -56,6 +56,12 @@ export function getCategoryMeta(category: DuelCategory): CategoryMeta {
   return DUEL_CATEGORIES.find((item) => item.id === category) ?? DUEL_CATEGORIES[0];
 }
 
+export function normalizeSupabaseUrl(rawUrl?: string | null): string | undefined {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return undefined;
+  return trimmed.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+}
+
 export function getLocalIsoDate(): string {
   const now = new Date();
   const year = now.getFullYear();
@@ -76,6 +82,8 @@ export interface Track {
   duration_ms?: number;
   explicit?: boolean;
   preview_url?: string | null;
+  preview_source?: 'itunes' | 'spotify' | 'deezer' | null;
+  deezer_id?: number | null;
   spotify_url?: string | null;
   isrc?: string | null;
   popularity_source?: PopularitySource;

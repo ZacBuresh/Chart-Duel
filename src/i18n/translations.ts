@@ -67,6 +67,7 @@ export interface TranslationDictionary {
   };
   categories: Record<DuelCategory, CategoryTranslation>;
   home: {
+    logoA11y: string;
     tagline: string;
     howToPlayA11y: string;
     categoryBadge: (category: string) => string;
@@ -135,7 +136,7 @@ export interface TranslationDictionary {
     anchorLabel: string;
     challengerLabel: string;
     explicitA11y: string;
-    pointsBadge: (points: number) => string;
+    pointsBadge: (formattedPoints: string) => string;
     correct: string;
     timedOut: string;
     wrong: string;
@@ -171,6 +172,7 @@ export interface TranslationDictionary {
     timelineTitle: string;
     inspectCardA11y: (cardNumber: number) => string;
     copiedToast: string;
+    clipboardFailedToast: string;
     copiedScorecard: string;
     shareResultsButton: string;
     shareResultsA11y: string;
@@ -199,6 +201,7 @@ export interface TranslationDictionary {
     hitLabel: string;
     mobileTeaserTitle: string;
     mobileTeaserBody: string;
+    reportFeedbackButton: string;
     shareModalMessage: (params: {
       category: string;
       formattedScore: string;
@@ -262,6 +265,9 @@ export interface TranslationDictionary {
     emailDirectPrefix: string;
     emailDirectSuffix: string;
     emailDefaultGreeting: string;
+    copyEmailButton: string;
+    copiedEmailButton: string;
+    copyEmailA11y: (email: string) => string;
     devMailtoTip: string;
   };
   crashFallback: {
@@ -303,6 +309,7 @@ const en: TranslationDictionary = {
     },
   },
   home: {
+    logoA11y: 'Chart Duel logo',
     tagline: 'The Daily Spotify Popularity Battle',
     howToPlayA11y: 'How to play',
     categoryBadge: (category) => `Category: ${category}`,
@@ -377,7 +384,7 @@ const en: TranslationDictionary = {
     anchorLabel: 'Anchor Track',
     challengerLabel: 'Challenger Track',
     explicitA11y: 'Explicit content',
-    pointsBadge: (points) => `+${points} PTS`,
+    pointsBadge: (formattedPoints) => `+${formattedPoints} PTS`,
     correct: 'Correct',
     timedOut: 'Timed Out',
     wrong: 'Wrong',
@@ -439,6 +446,7 @@ const en: TranslationDictionary = {
     timelineTitle: 'Deck Timeline • Tap a Card to Inspect',
     inspectCardA11y: (cardNumber) => `Inspect card ${cardNumber}`,
     copiedToast: 'Copied to clipboard!',
+    clipboardFailedToast: 'Could not copy automatically — please check browser permissions.',
     copiedScorecard: 'Copied Scorecard!',
     shareResultsButton: 'Share Results 📋',
     shareResultsA11y: 'Share Results',
@@ -469,8 +477,9 @@ const en: TranslationDictionary = {
     mobileTeaserTitle: 'Mobile Sneak Peek',
     mobileTeaserBody:
       'Coming Soon to iOS & Android: Unlock Daily Re-Run Tokens, Multiplier Shields 🛡️, and 1-Tap Save to Spotify Playlist!',
+    reportFeedbackButton: 'Report Song / Send Feedback',
     shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
-      `Chart Duel Daily ⚡ [${category}]\nScore: ${formattedScore} (${rankLabel})\n${emojiRow}\nPlay at: https://chartduel.com`,
+      `Chart Duel Daily ⚡ [${category}]\nScore: ${formattedScore} (${rankLabel})\n${emojiRow}\nPlay at: https://chartduelgame.com`,
     shareViewMessage: ({ playDate, themeTitle, formattedScore, correctCount, total, squares }) =>
       `Chart Duel • ${playDate}\n${themeTitle}\nScore: ${formattedScore} / 10,000 (${correctCount}/${total})\n${squares}`,
   },
@@ -548,6 +557,9 @@ const en: TranslationDictionary = {
     emailDirectPrefix: 'Or email ',
     emailDirectSuffix: ' directly',
     emailDefaultGreeting: 'Hi Chart Duel team,',
+    copyEmailButton: 'Copy',
+    copiedEmailButton: 'Copied',
+    copyEmailA11y: (email) => `Copy email address ${email}`,
     devMailtoTip: 'Tip: set EXPO_PUBLIC_FEEDBACK_EMAIL in .env to also show a direct mailto link.',
   },
   crashFallback: {
@@ -590,6 +602,7 @@ const es: TranslationDictionary = {
     },
   },
   home: {
+    logoA11y: 'Logotipo de Chart Duel',
     tagline: 'La batalla diaria de popularidad en Spotify',
     howToPlayA11y: 'Cómo jugar',
     categoryBadge: (category) => `Categoría: ${category}`,
@@ -600,7 +613,7 @@ const es: TranslationDictionary = {
     completedDescription: (category) =>
       `Completaste la partida de ${category} de hoy. Las repeticiones están bloqueadas hasta mañana, pero puedes revisar cada duelo.`,
     readyDescription: (subtitle) =>
-      `${subtitle}. Supera 10 duelos con 10 segundos por carta y acumula tu combo hasta 1.5x.`,
+      `${subtitle}. Supera 10 duelos con 10 segundos por carta y acumula tu combo hasta 1,5x.`,
     chooseCategory: 'Elige categoría',
     playedToday: (completed, total) => `${completed}/${total} jugadas hoy`,
     categoryTabA11y: (category, completed) =>
@@ -620,7 +633,7 @@ const es: TranslationDictionary = {
     feedbackBannerSubtitle:
       'Comparte ideas, problemas con canciones o errores directamente con el creador',
     feedbackBannerAction: 'Escribir',
-    footerRules: '4 categorías diarias • 10.0s por carta • 1 partida por categoría/día',
+    footerRules: '4 categorías diarias • 10,0s por carta • 1 partida por categoría/día',
   },
   daily: {
     backToHomeA11y: 'Volver al inicio',
@@ -665,7 +678,7 @@ const es: TranslationDictionary = {
     anchorLabel: 'Canción base',
     challengerLabel: 'Canción retadora',
     explicitA11y: 'Contenido explícito',
-    pointsBadge: (points) => `+${points} PTS`,
+    pointsBadge: (formattedPoints) => `+${formattedPoints} PTS`,
     correct: 'Correcto',
     timedOut: 'Sin tiempo',
     wrong: 'Incorrecto',
@@ -727,6 +740,7 @@ const es: TranslationDictionary = {
     timelineTitle: 'Resumen del mazo • Toca una carta para revisar',
     inspectCardA11y: (cardNumber) => `Revisar carta ${cardNumber}`,
     copiedToast: '¡Copiado al portapapeles!',
+    clipboardFailedToast: 'No se pudo copiar automáticamente — revisa los permisos del navegador.',
     copiedScorecard: '¡Resultado copiado!',
     shareResultsButton: 'Compartir resultados 📋',
     shareResultsA11y: 'Compartir resultados',
@@ -757,8 +771,9 @@ const es: TranslationDictionary = {
     mobileTeaserTitle: 'Adelanto móvil',
     mobileTeaserBody:
       'Próximamente en iOS y Android: desbloquea fichas de repetición diaria, escudos de multiplicador 🛡️ y guardado en 1 toque en tu lista de Spotify.',
+    reportFeedbackButton: 'Reportar canción o enviar comentarios',
     shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
-      `Chart Duel Diario ⚡ [${category}]\nPuntuación: ${formattedScore} (${rankLabel})\n${emojiRow}\nJuega en: https://chartduel.com`,
+      `Chart Duel Diario ⚡ [${category}]\nPuntuación: ${formattedScore} (${rankLabel})\n${emojiRow}\nJuega en: https://chartduelgame.com`,
     shareViewMessage: ({ playDate, themeTitle, formattedScore, correctCount, total, squares }) =>
       `Chart Duel • ${playDate}\n${themeTitle}\nPuntuación: ${formattedScore} / 10.000 (${correctCount}/${total})\n${squares}`,
   },
@@ -778,7 +793,7 @@ const es: TranslationDictionary = {
       'Elige MÁS BAJO cuando la popularidad de la Canción B sea estrictamente menor que la de la Canción A.',
     scoringTitle: 'Velocidad de 10 segundos y combo',
     scoringBody:
-      'Responde dentro de 10.0s para obtener una mayor bonificación de velocidad. Los aciertos seguidos suben tu combo de 1.0x hasta 1.5x; los fallos o tiempos agotados lo reinician a 0.5x. Puntuación máxima: 10.000.',
+      'Responde dentro de 10,0s para obtener una mayor bonificación de velocidad. Los aciertos seguidos suben tu combo de 1,0x hasta 1,5x; los fallos o tiempos agotados lo reinician a 0,5x. Puntuación máxima: 10.000.',
     footerNote:
       'Una partida oficial por categoría cada día: al completarla, esa categoría se bloquea sin repeticiones y puedes revisar cada carta en cualquier momento. Atajos en escritorio: ↑ / W (MÁS ALTO), ↓ / S (MÁS BAJO) y ← / → para navegar por las cartas completadas.',
     gotItButton: 'Entendido',
@@ -841,6 +856,9 @@ const es: TranslationDictionary = {
     emailDirectPrefix: 'O escribe a ',
     emailDirectSuffix: ' directamente',
     emailDefaultGreeting: 'Hola equipo de Chart Duel,',
+    copyEmailButton: 'Copiar',
+    copiedEmailButton: 'Copiado',
+    copyEmailA11y: (email) => `Copiar dirección de correo ${email}`,
     devMailtoTip:
       'Consejo: configura EXPO_PUBLIC_FEEDBACK_EMAIL en .env para mostrar también un enlace de correo directo.',
   },
@@ -884,6 +902,7 @@ const fr: TranslationDictionary = {
     },
   },
   home: {
+    logoA11y: 'Logo Chart Duel',
     tagline: 'Le duel quotidien de popularité Spotify',
     howToPlayA11y: 'Comment jouer',
     categoryBadge: (category) => `Catégorie : ${category}`,
@@ -939,7 +958,7 @@ const fr: TranslationDictionary = {
     higherA11y: 'PLUS HAUT',
     lowerButton: 'PLUS BAS 📉',
     lowerA11y: 'PLUS BAS',
-    playShortcuts: 'Raccourcis : ↑ / W pour PLUS HAUT • ↓ / S pour PLUS BAS',
+    playShortcuts: 'Raccourcis : ↑ / W / Z pour PLUS HAUT • ↓ / S pour PLUS BAS',
     yourPickLabel: 'Votre choix',
     answerLabel: 'Réponse',
     speedLabel: 'Vitesse',
@@ -953,13 +972,13 @@ const fr: TranslationDictionary = {
     openResultsA11y: 'Ouvrir le résumé des résultats',
     nextButton: 'Suiv.',
     nextCardA11y: 'Carte suivante',
-    inspectShortcuts: 'Raccourcis : ← / A Préc. • → / D Suiv. • R Résumé',
+    inspectShortcuts: 'Raccourcis : ← / A / Q Préc. • → / D Suiv. • R Résumé',
   },
   trackCard: {
     anchorLabel: 'Titre de référence',
     challengerLabel: 'Titre adversaire',
     explicitA11y: 'Contenu explicite',
-    pointsBadge: (points) => `+${points} PTS`,
+    pointsBadge: (formattedPoints) => `+${formattedPoints} PTS`,
     correct: 'Juste',
     timedOut: 'Temps écoulé',
     wrong: 'Incorrect',
@@ -1021,6 +1040,7 @@ const fr: TranslationDictionary = {
     timelineTitle: 'Chronologie des cartes • Touchez une carte pour voir',
     inspectCardA11y: (cardNumber) => `Voir la carte ${cardNumber}`,
     copiedToast: 'Copié dans le presse-papiers !',
+    clipboardFailedToast: 'Impossible de copier automatiquement — vérifiez les permissions du navigateur.',
     copiedScorecard: 'Score copié !',
     shareResultsButton: 'Partager les résultats 📋',
     shareResultsA11y: 'Partager les résultats',
@@ -1051,8 +1071,9 @@ const fr: TranslationDictionary = {
     mobileTeaserTitle: 'Aperçu mobile',
     mobileTeaserBody:
       'Bientôt sur iOS et Android : débloquez des jetons de reprise quotidiens, des boucliers de multiplicateur 🛡️ et la sauvegarde en 1 clic vers une liste de lecture Spotify !',
+    reportFeedbackButton: 'Signaler un titre ou envoyer un avis',
     shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
-      `Chart Duel Quotidien ⚡ [${category}]\nScore : ${formattedScore} (${rankLabel})\n${emojiRow}\nJouez sur : https://chartduel.com`,
+      `Chart Duel Quotidien ⚡ [${category}]\nScore : ${formattedScore} (${rankLabel})\n${emojiRow}\nJouez sur : https://chartduelgame.com`,
     shareViewMessage: ({ playDate, themeTitle, formattedScore, correctCount, total, squares }) =>
       `Chart Duel • ${playDate}\n${themeTitle}\nScore : ${formattedScore} / 10 000 (${correctCount}/${total})\n${squares}`,
   },
@@ -1074,7 +1095,7 @@ const fr: TranslationDictionary = {
     scoringBody:
       "Répondez en moins de 10,0s pour un bonus de vitesse plus élevé. Les bonnes réponses d'affilée augmentent votre combo de 1,0x à 1,5x ; une erreur ou un temps écoulé le réinitialise à 0,5x. Score max : 10 000.",
     footerNote:
-      'Une partie officielle par catégorie chaque jour : une fois terminée, la catégorie est verrouillée sans nouvelle tentative et vous pouvez consulter chaque carte à tout moment. Raccourcis clavier : ↑ / W (PLUS HAUT), ↓ / S (PLUS BAS) et ← / → pour parcourir les cartes terminées.',
+      'Une partie officielle par catégorie chaque jour : une fois terminée, la catégorie est verrouillée sans nouvelle tentative et vous pouvez consulter chaque carte à tout moment. Raccourcis clavier : ↑ / W / Z (PLUS HAUT), ↓ / S (PLUS BAS) et ← / → pour parcourir les cartes terminées.',
     gotItButton: 'Compris',
   },
   feedback: {
@@ -1136,6 +1157,9 @@ const fr: TranslationDictionary = {
     emailDirectPrefix: 'Ou écrivez directement à ',
     emailDirectSuffix: '',
     emailDefaultGreeting: "Bonjour l'équipe Chart Duel,",
+    copyEmailButton: 'Copier',
+    copiedEmailButton: 'Copié',
+    copyEmailA11y: (email) => `Copier l'adresse e-mail ${email}`,
     devMailtoTip:
       'Astuce : définissez EXPO_PUBLIC_FEEDBACK_EMAIL dans .env pour afficher aussi un lien de messagerie direct.',
   },

@@ -26,6 +26,11 @@ interface SpotifyTokenCache {
 }
 
 let cachedSpotifyToken: SpotifyTokenCache | null = null;
+let lastItunesCallAt = 0;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 // Deterministic FNV-1a hash + Mulberry32 PRNG so every player gets the same
 // randomized deck on a given date + category, while rolling fresh decks daily.
@@ -111,22 +116,40 @@ function encodeBase64(input: string): string {
   return output;
 }
 
-async function fetchJsonWithTimeout<T>(
+async function fetchJsonWithRetry<T>(
   url: string,
   init?: RequestInit,
-  timeoutMs = 8000
+  timeoutMs = 8000,
+  maxRetries = 1
 ): Promise<T | null> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
-    if (!response.ok) return null;
-    return (await response.json()) as T;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeoutId);
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, { ...init, signal: controller.signal });
+      if (response.status === 429 && attempt < maxRetries) {
+        const retryAfterSec = Number(response.headers.get('retry-after') ?? '2');
+        const waitMs = Math.min(
+          4000,
+          Math.max(500, (Number.isFinite(retryAfterSec) ? retryAfterSec : 2) * 1000)
+        );
+        clearTimeout(timeoutId);
+        await sleep(waitMs);
+        continue;
+      }
+      if (!response.ok) return null;
+      return (await response.json()) as T;
+    } catch {
+      if (attempt < maxRetries) {
+        await sleep(250);
+        continue;
+      }
+      return null;
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
+  return null;
 }
 
 // ============================================================================
@@ -180,7 +203,7 @@ async function getSpotifyAccessToken(
   }
 
   const credentials = encodeBase64(`${clientId}:${clientSecret}`);
-  const data = await fetchJsonWithTimeout<{ access_token?: string; expires_in?: number }>(
+  const data = await fetchJsonWithRetry<{ access_token?: string; expires_in?: number }>(
     'https://accounts.spotify.com/api/token',
     {
       method: 'POST',
@@ -210,7 +233,7 @@ async function lookupSpotifyTrack(
   isrc?: string | null
 ): Promise<SpotifyTrackRaw | null> {
   if (isrc) {
-    const byIsrc = await fetchJsonWithTimeout<SpotifySearchResponse>(
+    const byIsrc = await fetchJsonWithRetry<SpotifySearchResponse>(
       `https://api.spotify.com/v1/search?q=${encodeURIComponent(
         `isrc:${isrc}`
       )}&type=track&limit=1`,
@@ -224,7 +247,7 @@ async function lookupSpotifyTrack(
   const cleanTitle = title.replace(/"/g, '').trim();
   const cleanArtist = artist.replace(/"/g, '').trim();
   const q = `track:"${cleanTitle}" artist:"${cleanArtist}"`;
-  const exact = await fetchJsonWithTimeout<SpotifySearchResponse>(
+  const exact = await fetchJsonWithRetry<SpotifySearchResponse>(
     `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=track&limit=1`,
     { headers: { Authorization: `Bearer ${token}` } },
     6000
@@ -233,7 +256,7 @@ async function lookupSpotifyTrack(
   if (hit?.id) return hit;
 
   // Broader fallback search without quotes
-  const fallback = await fetchJsonWithTimeout<SpotifySearchResponse>(
+  const fallback = await fetchJsonWithRetry<SpotifySearchResponse>(
     `https://api.spotify.com/v1/search?q=${encodeURIComponent(
       `${cleanTitle} ${cleanArtist}`
     )}&type=track&limit=1`,
@@ -244,7 +267,7 @@ async function lookupSpotifyTrack(
 }
 
 // ============================================================================
-// 2. Deezer Public Charts & Curated Playlists (Live Pool + Global Rank + 30s MP3)
+// 2. Deezer Public Charts & Curated Playlists (Live Pool + Global Rank)
 // ============================================================================
 
 interface DeezerTrackRaw {
@@ -295,6 +318,17 @@ const DEEZER_PLAYLIST_QUERIES: Record<DuelCategory, string[]> = {
   rock: ['classic rock hits', 'greatest rock songs', 'rock anthems', 'alternative rock hits'],
 };
 
+export async function fetchFreshDeezerPreview(deezerId: number): Promise<string | null> {
+  if (!Number.isInteger(deezerId) || deezerId <= 0) return null;
+  const track = await fetchJsonWithRetry<DeezerTrackRaw>(
+    `https://api.deezer.com/track/${deezerId}`,
+    undefined,
+    6000,
+    1
+  );
+  return track?.preview?.trim() || null;
+}
+
 async function fetchLiveCatalogPool(
   category: DuelCategory,
   rng: () => number
@@ -306,7 +340,7 @@ async function fetchLiveCatalogPool(
   const [chartResponses, playlistSearchResponses] = await Promise.all([
     Promise.all(
       genreIds.map((genreId) =>
-        fetchJsonWithTimeout<DeezerListResponse>(
+        fetchJsonWithRetry<DeezerListResponse>(
           `https://api.deezer.com/chart/${genreId}/tracks?limit=50`,
           undefined,
           7000
@@ -315,7 +349,7 @@ async function fetchLiveCatalogPool(
     ),
     Promise.all(
       playlistQueries.map((query) =>
-        fetchJsonWithTimeout<DeezerPlaylistSearchResponse>(
+        fetchJsonWithRetry<DeezerPlaylistSearchResponse>(
           `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=6`,
           undefined,
           7000
@@ -339,7 +373,7 @@ async function fetchLiveCatalogPool(
   const chosenPlaylists = seededShuffle(candidatePlaylists, rng).slice(0, 3);
   const playlistTrackResponses = await Promise.all(
     chosenPlaylists.map((pl) =>
-      fetchJsonWithTimeout<DeezerListResponse>(
+      fetchJsonWithRetry<DeezerListResponse>(
         `https://api.deezer.com/playlist/${pl.id}/tracks?limit=40`,
         undefined,
         7000
@@ -359,7 +393,7 @@ async function fetchLiveCatalogPool(
 }
 
 // ============================================================================
-// 3. Apple iTunes Search API (30s Audio Preview & Release Year Fallback)
+// 3. Apple iTunes Search API (Non-Expiring 30s Audio Previews & Metadata)
 // ============================================================================
 
 interface ItunesTrackRaw {
@@ -375,15 +409,24 @@ interface ItunesSearchResponse {
   results?: ItunesTrackRaw[];
 }
 
-async function lookupItunesFallback(
+async function lookupItunesTrack(
   title: string,
   primaryArtist: string
 ): Promise<ItunesTrackRaw | null> {
+  // Light spacing keeps bursts below Apple's ~20 calls/min per-IP rate limit
+  const now = Date.now();
+  const waitMs = Math.max(0, 220 - (now - lastItunesCallAt));
+  lastItunesCallAt = now + waitMs;
+  if (waitMs > 0) {
+    await sleep(waitMs);
+  }
+
   const term = `${primaryArtist} ${title}`;
-  const data = await fetchJsonWithTimeout<ItunesSearchResponse>(
+  const data = await fetchJsonWithRetry<ItunesSearchResponse>(
     `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=3`,
     undefined,
-    5000
+    5000,
+    0
   );
   if (!data?.results?.length) return null;
 
@@ -395,7 +438,7 @@ async function lookupItunesFallback(
 }
 
 // ============================================================================
-// 4. Hybrid Enrichment + Smart 11-Track Deck Assembly
+// 4. Hybrid Enrichment + Bounded-Concurrency 11-Track Deck Assembly
 // ============================================================================
 
 async function enrichCandidateTrack(
@@ -431,7 +474,9 @@ async function enrichCandidateTrack(
     return null;
   }
 
-  let previewUrl = sp?.preview_url || raw.preview || null;
+  // Prioritize non-expiring Apple iTunes previews (Deezer signed `hdnea` URLs expire into HTTP 403)
+  let previewUrl: string | null = sp?.preview_url || null;
+  let previewSource: 'itunes' | 'spotify' | 'deezer' | null = previewUrl ? 'spotify' : null;
   let albumArtUrl =
     sp?.album?.images?.[0]?.url ||
     raw.album?.cover_big ||
@@ -441,9 +486,10 @@ async function enrichCandidateTrack(
   let releaseYear = sp?.album?.release_date?.slice(0, 4) || raw.release_date?.slice(0, 4);
 
   if (!previewUrl || !albumArtUrl || !releaseYear) {
-    const itunes = await lookupItunesFallback(baseTitle, baseArtist);
+    const itunes = await lookupItunesTrack(baseTitle, baseArtist);
     if (!previewUrl && itunes?.previewUrl) {
       previewUrl = itunes.previewUrl;
+      previewSource = 'itunes';
     }
     if (!albumArtUrl && itunes?.artworkUrl100) {
       albumArtUrl = itunes.artworkUrl100.replace('100x100bb', '600x600bb');
@@ -451,6 +497,12 @@ async function enrichCandidateTrack(
     if (!releaseYear && itunes?.releaseDate) {
       releaseYear = itunes.releaseDate.slice(0, 4);
     }
+  }
+
+  // Fallback to Deezer preview + store `deezer_id` so the client can refresh if its token expires
+  if (!previewUrl && raw.preview) {
+    previewUrl = raw.preview;
+    previewSource = 'deezer';
   }
 
   if (!albumArtUrl) return null;
@@ -471,10 +523,37 @@ async function enrichCandidateTrack(
     duration_ms: sp?.duration_ms ?? (raw.duration ? raw.duration * 1000 : undefined),
     explicit: Boolean(sp?.explicit ?? raw.explicit_lyrics),
     preview_url: previewUrl,
+    preview_source: previewSource,
+    deezer_id: raw.id,
     spotify_url: sp?.id ? (sp.external_urls?.spotify ?? `https://open.spotify.com/track/${sp.id}`) : null,
     isrc: sp?.external_ids?.isrc ?? raw.isrc ?? null,
     popularity_source: popularitySource,
   };
+}
+
+async function enrichCandidatesBounded(
+  candidates: DeezerTrackRaw[],
+  spotifyToken: string | null,
+  targetCount = 12,
+  concurrency = 3
+): Promise<Track[]> {
+  const results: Track[] = [];
+  let cursor = 0;
+
+  async function worker(): Promise<void> {
+    while (cursor < candidates.length && results.length < targetCount) {
+      const idx = cursor;
+      cursor += 1;
+      const track = await enrichCandidateTrack(candidates[idx], spotifyToken);
+      if (track) {
+        results.push(track);
+      }
+    }
+  }
+
+  const workerCount = Math.min(concurrency, candidates.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
 }
 
 function dedupeCandidates(items: DeezerTrackRaw[], rng: () => number): DeezerTrackRaw[] {
@@ -555,11 +634,11 @@ function buildMatchups(tracks: Track[]): Matchup[] {
 /**
  * Generates today's randomized 10-matchup Daily Clash for a category:
  * 1. Pulls a live genre-specific track pool from Deezer Charts + Curated Playlists
- *    (guaranteed recognizable tracks, 30-second MP3 snippets, and continuous global rank).
- * 2. Enriches every selected track via Spotify Web API (`limit=1`) using your
- *    Spotify for Developers credentials for official 640px album artwork, album/year/
- *    explicit metadata, Spotify URLs, and native Spotify popularity when available.
- * 3. Falls back to Apple iTunes Search API if any preview or release year is missing.
+ *    (guaranteed recognizable tracks and continuous global rank).
+ * 2. Enriches selected tracks via Spotify Web API (`limit=1`) with bounded concurrency
+ *    for official 640px album artwork, album/year/explicit metadata, and Spotify links.
+ * 3. Prioritizes Apple iTunes Search API for non-expiring 30s audio previews, falling
+ *    back to Deezer preview + `deezer_id` (refreshable on demand via `/api/preview-refresh`).
  */
 export async function generateDailyClash(
   options: GenerateDailyClashOptions
@@ -576,10 +655,7 @@ export async function generateDailyClash(
   ]);
 
   const candidates = dedupeCandidates(catalogPool, rng).slice(0, 16);
-  const enriched = await Promise.all(
-    candidates.map((item) => enrichCandidateTrack(item, spotifyToken))
-  );
-  const validTracks = enriched.filter((t): t is Track => t !== null);
+  const validTracks = await enrichCandidatesBounded(candidates, spotifyToken, 12, 3);
 
   if (validTracks.length < 11) {
     throw new Error(

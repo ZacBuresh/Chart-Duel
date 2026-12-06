@@ -4,6 +4,7 @@ import * as Sentry from '@sentry/react-native';
 import {
   DEFAULT_CATEGORY,
   getLocalIsoDate,
+  normalizeSupabaseUrl,
   parseDuelCategory,
   type DailyClash,
   type DuelCategory,
@@ -14,6 +15,7 @@ export {
   DUEL_CATEGORIES,
   getCategoryMeta,
   getLocalIsoDate,
+  normalizeSupabaseUrl,
   parseDuelCategory,
   type CategoryMeta,
   type DailyClash,
@@ -35,7 +37,7 @@ export interface DailyClashFetchResult {
   errorStatus?: number;
 }
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
+const supabaseUrl = normalizeSupabaseUrl(process.env.EXPO_PUBLIC_SUPABASE_URL);
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim();
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
