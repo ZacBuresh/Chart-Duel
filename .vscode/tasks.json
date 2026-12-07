@@ -3,8 +3,11 @@
   "tasks": [
     {
       "label": "expo: start web",
-      "type": "npm",
-      "script": "web",
+      "type": "shell",
+      "command": "npm run web",
+      "windows": {
+        "command": "npm.cmd run web"
+      },
       "isBackground": true,
       "problemMatcher": {
         "owner": "expo",

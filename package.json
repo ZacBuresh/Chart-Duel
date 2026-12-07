@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo/server": "^0.7.5",
     "@expo/ui": "~58.1.0",
+    "@sentry/react-native": "~8.28.1",
     "@supabase/supabase-js": "^2.120.0",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
@@ -44,6 +46,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
+    "build:web": "node scripts/build-web.mjs",
     "lint": "expo lint"
   },
   "private": true

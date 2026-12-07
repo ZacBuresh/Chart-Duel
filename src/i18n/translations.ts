@@ -1,0 +1,1185 @@
+import type { FeedbackTopic } from '../../services/monitoring';
+import type { AppLanguage } from '../../services/storage';
+import type { DuelCategory } from '../../services/types';
+
+export type { AppLanguage };
+
+export interface LanguageOption {
+  code: AppLanguage;
+  shortLabel: string;
+  nativeLabel: string;
+  localeTag: string;
+}
+
+export const DEFAULT_LANGUAGE: AppLanguage = 'en';
+
+export const SUPPORTED_LANGUAGES: readonly LanguageOption[] = [
+  {
+    code: 'en',
+    shortLabel: 'EN',
+    nativeLabel: 'English',
+    localeTag: 'en-US',
+  },
+  {
+    code: 'es',
+    shortLabel: 'ES',
+    nativeLabel: 'Español',
+    localeTag: 'es-ES',
+  },
+  {
+    code: 'fr',
+    shortLabel: 'FR',
+    nativeLabel: 'Français',
+    localeTag: 'fr-FR',
+  },
+] as const;
+
+export function getLanguageOption(language: AppLanguage): LanguageOption {
+  return (
+    SUPPORTED_LANGUAGES.find((option) => option.code === language) ?? SUPPORTED_LANGUAGES[0]
+  );
+}
+
+export interface CategoryTranslation {
+  label: string;
+  subtitle: string;
+}
+
+export interface RankTranslation {
+  label: string;
+  tagline: string;
+  shortTitle: string;
+}
+
+export interface FeedbackTopicTranslation {
+  label: string;
+  placeholder: string;
+}
+
+export interface TranslationDictionary {
+  meta: {
+    documentTitle: string;
+  };
+  languageSelector: {
+    menuTitle: string;
+    triggerA11y: (languageName: string) => string;
+    optionA11y: (languageName: string, selected: boolean) => string;
+  };
+  categories: Record<DuelCategory, CategoryTranslation>;
+  home: {
+    logoA11y: string;
+    tagline: string;
+    howToPlayA11y: string;
+    categoryBadge: (category: string) => string;
+    statusDone: (formattedScore: string) => string;
+    statusInProgress: (current: number, total: number) => string;
+    statusReady: string;
+    dailyDuelTitle: (category: string) => string;
+    completedDescription: (category: string) => string;
+    readyDescription: (subtitle: string) => string;
+    chooseCategory: string;
+    playedToday: (completed: number, total: number) => string;
+    categoryTabA11y: (category: string, completed: boolean) => string;
+    inspectDuelCta: (category: string) => string;
+    resumeDuelCta: (category: string) => string;
+    playDuelCta: (category: string) => string;
+    comingSoon: string;
+    qrModeTitle: string;
+    qrModeDescription: string;
+    infiniteModeTitle: string;
+    infiniteModeDescription: string;
+    feedbackBannerA11y: string;
+    feedbackBannerTitle: string;
+    feedbackBannerSubtitle: string;
+    feedbackBannerAction: string;
+    footerRules: string;
+  };
+  daily: {
+    backToHomeA11y: string;
+    inspectCardHeader: (current: number, total: number) => string;
+    activeCardHeader: (current: number, total: number) => string;
+    viewSummaryA11y: string;
+    summaryScore: (formattedScore: string) => string;
+    categoryLabel: (category: string) => string;
+    completedReviewBadge: string;
+    inspectCardA11y: (cardNumber: number) => string;
+    loadingTitle: (category: string) => string;
+    loadingSubtitle: string;
+    loadErrorTitle: (category: string) => string;
+    loadErrorHttp: (category: string, status: number) => string;
+    loadErrorNetwork: string;
+    loadErrorFallback: string;
+    retryLoadA11y: string;
+    retryLoadCta: string;
+    vsBadge: string;
+    higherButton: string;
+    higherA11y: string;
+    lowerButton: string;
+    lowerA11y: string;
+    playShortcuts: string;
+    yourPickLabel: string;
+    answerLabel: string;
+    speedLabel: string;
+    pickHigher: string;
+    pickLower: string;
+    pickTimedOut: string;
+    answerTie: string;
+    prevButton: string;
+    prevCardA11y: string;
+    resultsButton: string;
+    openResultsA11y: string;
+    nextButton: string;
+    nextCardA11y: string;
+    inspectShortcuts: string;
+  };
+  trackCard: {
+    anchorLabel: string;
+    challengerLabel: string;
+    explicitA11y: string;
+    pointsBadge: (formattedPoints: string) => string;
+    correct: string;
+    timedOut: string;
+    wrong: string;
+    openTrackLabel: string;
+    openTrackA11y: (title: string) => string;
+    popularityRevealed: (popularity: number) => string;
+    popularityHidden: string;
+    pausePreviewA11y: (title: string) => string;
+    playPreviewA11y: (title: string) => string;
+    snippetPlaying: string;
+    snippetIdle: string;
+  };
+  volumeControl: {
+    closeControlsA11y: string;
+    openControlsA11y: (percent: number) => string;
+    unmuteA11y: string;
+    muteA11y: string;
+    sliderA11y: string;
+  };
+  results: {
+    ranks: Record<'S' | 'A' | 'B' | 'C' | 'D', RankTranslation>;
+    headerComplete: (playDate: string) => string;
+    headerCompleteShort: (playDate: string) => string;
+    categoryLabel: (category: string) => string;
+    lockNotice: string;
+    finalScoreLabel: string;
+    scoreLabel: string;
+    accuracyLabel: string;
+    comboLabel: string;
+    correctCount: (correct: number, total: number) => string;
+    duelsCount: (correct: number, total: number) => string;
+    avgSpeedLabel: string;
+    perCardLabel: string;
+    timelineTitle: string;
+    inspectCardA11y: (cardNumber: number) => string;
+    copiedToast: string;
+    clipboardFailedToast: string;
+    copiedScorecard: string;
+    shareResultsButton: string;
+    shareResultsA11y: string;
+    shareResultShort: string;
+    inspectCardsButton: string;
+    homeButton: string;
+    switchCategoryTitle: string;
+    switchCategoryA11y: (category: string) => string;
+    roundBreakdownTitle: string;
+    roundBreakdownShortTitle: string;
+    tapRowToInspect: string;
+    vsSeparator: string;
+    inspectRoundA11y: (roundNumber: number, trackA: string, trackB: string) => string;
+    pickedHigher: string;
+    pickedLower: string;
+    timedOut: string;
+    timedOutZeroPts: string;
+    wrongGuessZeroPts: string;
+    correct: string;
+    wrong: string;
+    answerPrefixShort: string;
+    answerPrefixFull: string;
+    answerTieShort: string;
+    answerHigherShort: string;
+    answerLowerShort: string;
+    hitLabel: string;
+    mobileTeaserTitle: string;
+    mobileTeaserBody: string;
+    reportFeedbackButton: string;
+    shareModalMessage: (params: {
+      category: string;
+      formattedScore: string;
+      rankLabel: string;
+      emojiRow: string;
+    }) => string;
+    shareViewMessage: (params: {
+      playDate: string;
+      themeTitle: string;
+      formattedScore: string;
+      correctCount: number;
+      total: number;
+      squares: string;
+    }) => string;
+  };
+  howToPlay: {
+    title: string;
+    closeA11y: string;
+    introBeforeCategories: string;
+    introCategoriesBold: string;
+    introMiddle: string;
+    introMatchupsBold: string;
+    introAfterMatchups: string;
+    higherTitle: string;
+    higherBody: string;
+    lowerTitle: string;
+    lowerBody: string;
+    scoringTitle: string;
+    scoringBody: string;
+    footerNote: string;
+    gotItButton: string;
+  };
+  feedback: {
+    title: string;
+    subtitle: string;
+    closeA11y: string;
+    thanksTitle: string;
+    thanksWithEmail: string;
+    thanksWithoutEmail: string;
+    devPreviewNote: string;
+    backButton: string;
+    crashAttachedNote: string;
+    topicLabel: string;
+    topics: Record<FeedbackTopic, FeedbackTopicTranslation>;
+    messageLabel: string;
+    emailLabel: string;
+    emailPlaceholder: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    validationTooShort: string;
+    validationInvalidEmail: string;
+    errorNotConnectedWithEmail: string;
+    errorNotConfigured: string;
+    errorSendFailedWithEmail: string;
+    errorSendFailed: string;
+    errorOpenEmailApp: (email: string) => string;
+    submitA11y: string;
+    sendingButton: string;
+    sendButton: string;
+    emailDirectA11y: (email: string) => string;
+    emailDirectPrefix: string;
+    emailDirectSuffix: string;
+    emailDefaultGreeting: string;
+    copyEmailButton: string;
+    copiedEmailButton: string;
+    copyEmailA11y: (email: string) => string;
+    devMailtoTip: string;
+  };
+  crashFallback: {
+    title: string;
+    description: string;
+    reloadA11y: string;
+    reloadButton: string;
+    reportA11y: string;
+    reportButton: string;
+  };
+}
+
+const en: TranslationDictionary = {
+  meta: {
+    documentTitle: 'Chart Duel — The Daily Music Popularity Battle',
+  },
+  languageSelector: {
+    menuTitle: 'Language',
+    triggerA11y: (languageName) => `Language: ${languageName}. Change app language`,
+    optionA11y: (languageName, selected) =>
+      selected ? `${languageName}, selected` : `Switch language to ${languageName}`,
+  },
+  categories: {
+    general: {
+      label: 'General',
+      subtitle: 'All-genre chart hits',
+    },
+    pop: {
+      label: 'Pop',
+      subtitle: 'Chart-topping pop anthems',
+    },
+    rap: {
+      label: 'Rap',
+      subtitle: 'Hip-hop & rap heavyweights',
+    },
+    rock: {
+      label: 'Rock',
+      subtitle: 'Iconic rock classics & anthems',
+    },
+  },
+  home: {
+    logoA11y: 'Chart Duel logo',
+    tagline: 'The Daily Music Popularity Battle',
+    howToPlayA11y: 'How to play',
+    categoryBadge: (category) => `Category: ${category}`,
+    statusDone: (formattedScore) => `DONE • ${formattedScore} PTS`,
+    statusInProgress: (current, total) => `Card ${current}/${total}`,
+    statusReady: 'Ready to Play',
+    dailyDuelTitle: (category) => `Daily Duel — ${category}`,
+    completedDescription: (category) =>
+      `You completed today’s ${category} run. Replays are locked until tomorrow, but you can inspect every matchup.`,
+    readyDescription: (subtitle) =>
+      `${subtitle}. Beat 10 matchups in 10 seconds per card and stack your combo up to 1.5x.`,
+    chooseCategory: 'Choose Category',
+    playedToday: (completed, total) => `${completed}/${total} played today`,
+    categoryTabA11y: (category, completed) =>
+      completed ? `${category} category, completed` : `${category} category`,
+    inspectDuelCta: (category) => `Inspect ${category} Duel`,
+    resumeDuelCta: (category) => `Resume ${category} Duel`,
+    playDuelCta: (category) => `Play ${category} Duel`,
+    comingSoon: 'COMING SOON',
+    qrModeTitle: 'QR Lobby Live Duel',
+    qrModeDescription:
+      "Scan a friend's room code to face off head-to-head on the exact same live track deck.",
+    infiniteModeTitle: 'Chart Run (Infinite Survival)',
+    infiniteModeDescription:
+      'Endless higher-or-lower streak challenge across global charts until your first miss.',
+    feedbackBannerA11y: 'Send feedback or report a bug',
+    feedbackBannerTitle: 'Send Feedback or Report a Bug',
+    feedbackBannerSubtitle: 'Share ideas, song issues, or bugs directly with the creator',
+    feedbackBannerAction: 'Write',
+    footerRules: '4 daily categories • 10.0s timer per card • 1 run per category/day',
+  },
+  daily: {
+    backToHomeA11y: 'Back to Home',
+    inspectCardHeader: (current, total) => `Inspect ${current}/${total}`,
+    activeCardHeader: (current, total) => `Card ${current}/${total}`,
+    viewSummaryA11y: 'View Results Summary',
+    summaryScore: (formattedScore) => `Summary • ${formattedScore}`,
+    categoryLabel: (category) => `Category: ${category}`,
+    completedReviewBadge: 'Completed • Review Only',
+    inspectCardA11y: (cardNumber) => `Inspect card ${cardNumber}`,
+    loadingTitle: (category) => `Loading ${category} Deck...`,
+    loadingSubtitle: 'Fetching live tracks, artwork & audio snippets',
+    loadErrorTitle: (category) => `Couldn't Load Today's ${category} Deck`,
+    loadErrorHttp: (category, status) =>
+      `Could not load today's ${category} deck (HTTP ${status}).`,
+    loadErrorNetwork: 'Network error while fetching today’s live track deck.',
+    loadErrorFallback: 'No tracks returned from the live daily music API.',
+    retryLoadA11y: 'Retry Loading Deck',
+    retryLoadCta: 'Retry Live Fetch',
+    vsBadge: 'VS',
+    higherButton: 'HIGHER 📈',
+    higherA11y: 'HIGHER',
+    lowerButton: 'LOWER 📉',
+    lowerA11y: 'LOWER',
+    playShortcuts: 'Shortcuts: ↑ / W for HIGHER • ↓ / S for LOWER',
+    yourPickLabel: 'Your Pick',
+    answerLabel: 'Answer',
+    speedLabel: 'Speed',
+    pickHigher: 'HIGHER 📈',
+    pickLower: 'LOWER 📉',
+    pickTimedOut: 'Timed Out ⏱️',
+    answerTie: 'Tie (Both Count)',
+    prevButton: 'Prev',
+    prevCardA11y: 'Previous Card',
+    resultsButton: 'Results',
+    openResultsA11y: 'Open Results Summary',
+    nextButton: 'Next',
+    nextCardA11y: 'Next Card',
+    inspectShortcuts: 'Shortcuts: ← / A Prev • → / D Next • R Summary',
+  },
+  trackCard: {
+    anchorLabel: 'Anchor Track',
+    challengerLabel: 'Challenger Track',
+    explicitA11y: 'Explicit content',
+    pointsBadge: (formattedPoints) => `+${formattedPoints} PTS`,
+    correct: 'Correct',
+    timedOut: 'Timed Out',
+    wrong: 'Wrong',
+    openTrackLabel: 'Listen',
+    openTrackA11y: (title) => `Listen to ${title}`,
+    popularityRevealed: (popularity) => `Popularity: ${popularity}/100`,
+    popularityHidden: 'Popularity: ???',
+    pausePreviewA11y: (title) => `Pause ${title} preview`,
+    playPreviewA11y: (title) => `Play ${title} preview`,
+    snippetPlaying: 'Playing',
+    snippetIdle: 'Snippet',
+  },
+  volumeControl: {
+    closeControlsA11y: 'Close volume controls',
+    openControlsA11y: (percent) => `Volume ${percent} percent, open volume controls`,
+    unmuteA11y: 'Unmute song snippets',
+    muteA11y: 'Mute song snippets',
+    sliderA11y: 'Song snippet volume',
+  },
+  results: {
+    ranks: {
+      S: {
+        label: 'S-Rank',
+        tagline: 'Chart Oracle • Untouchable Run',
+        shortTitle: 'Chart Oracle',
+      },
+      A: {
+        label: 'A-Rank',
+        tagline: 'Platinum A&R • Elite Instincts',
+        shortTitle: 'Platinum A&R',
+      },
+      B: {
+        label: 'B-Rank',
+        tagline: 'Hitmaker • Sharp Chart Sense',
+        shortTitle: 'Hitmaker',
+      },
+      C: {
+        label: 'C-Rank',
+        tagline: 'Playlist Curator • Solid Pace',
+        shortTitle: 'Playlist Curator',
+      },
+      D: {
+        label: 'D-Rank',
+        tagline: 'Crate Digger • Back Tomorrow',
+        shortTitle: 'Crate Digger',
+      },
+    },
+    headerComplete: (playDate) => `Daily Duel Complete • ${playDate}`,
+    headerCompleteShort: (playDate) => `Daily Clash Complete • ${playDate}`,
+    categoryLabel: (category) => `Category: ${category}`,
+    lockNotice: '1 Run Per Category/Day • Locked Until Tomorrow',
+    finalScoreLabel: 'Final Score',
+    scoreLabel: 'Score',
+    accuracyLabel: 'Accuracy',
+    comboLabel: 'Combo',
+    correctCount: (correct, total) => `${correct}/${total} correct`,
+    duelsCount: (correct, total) => `${correct}/${total} duels`,
+    avgSpeedLabel: 'Avg Speed',
+    perCardLabel: 'per card',
+    timelineTitle: 'Deck Timeline • Tap a Card to Inspect',
+    inspectCardA11y: (cardNumber) => `Inspect card ${cardNumber}`,
+    copiedToast: 'Copied to clipboard!',
+    clipboardFailedToast: 'Could not copy automatically — please check browser permissions.',
+    copiedScorecard: 'Copied Scorecard!',
+    shareResultsButton: 'Share Results 📋',
+    shareResultsA11y: 'Share Results',
+    shareResultShort: 'Share Result',
+    inspectCardsButton: 'Inspect Cards',
+    homeButton: 'Home',
+    switchCategoryTitle: "Switch Today's Category",
+    switchCategoryA11y: (category) => `Switch to ${category} category`,
+    roundBreakdownTitle: 'Round-by-Round Breakdown',
+    roundBreakdownShortTitle: 'Round Breakdown',
+    tapRowToInspect: 'Tap row to inspect',
+    vsSeparator: 'vs',
+    inspectRoundA11y: (roundNumber, trackA, trackB) =>
+      `Inspect round ${roundNumber}: ${trackA} vs ${trackB}`,
+    pickedHigher: 'Picked HIGHER',
+    pickedLower: 'Picked LOWER',
+    timedOut: 'Timed Out',
+    timedOutZeroPts: 'Timed Out (0 pts)',
+    wrongGuessZeroPts: 'Wrong Guess (0 pts)',
+    correct: 'Correct',
+    wrong: 'Wrong',
+    answerPrefixShort: 'Ans:',
+    answerPrefixFull: 'Answer:',
+    answerTieShort: 'TIE',
+    answerHigherShort: 'HIGHER',
+    answerLowerShort: 'LOWER',
+    hitLabel: 'Hit',
+    mobileTeaserTitle: 'Mobile Sneak Peek',
+    mobileTeaserBody:
+      'Coming Soon to iOS & Android: Unlock Daily Re-Run Tokens, Multiplier Shields 🛡️, and 1-Tap Save to Playlist!',
+    reportFeedbackButton: 'Report Song / Send Feedback',
+    shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
+      `Chart Duel Daily ⚡ [${category}]\nScore: ${formattedScore} (${rankLabel})\n${emojiRow}\nPlay at: https://chartduelgame.com`,
+    shareViewMessage: ({ playDate, themeTitle, formattedScore, correctCount, total, squares }) =>
+      `Chart Duel • ${playDate}\n${themeTitle}\nScore: ${formattedScore} / 10,000 (${correctCount}/${total})\n${squares}`,
+  },
+  howToPlay: {
+    title: 'How to Play Chart Duel',
+    closeA11y: 'Close modal',
+    introBeforeCategories: 'Play ',
+    introCategoriesBold: '4 daily categories',
+    introMiddle: ' (General, Pop, Rap, and Rock) — each with ',
+    introMatchupsBold: '10 head-to-head track matchups',
+    introAfterMatchups: ' ranked by streaming popularity scores (0–100).',
+    higherTitle: 'HIGHER (or Tie)',
+    higherBody: "Pick HIGHER when Track B's popularity is greater than or equal to Track A's.",
+    lowerTitle: 'LOWER',
+    lowerBody: "Pick LOWER when Track B's popularity is strictly less than Track A's.",
+    scoringTitle: '10-Second Speed & Combo Scoring',
+    scoringBody:
+      'Answer within 10.0s for a higher speed bonus. Consecutive hits boost your combo from 1.0x up to 1.5x; misses or timeouts reset combo to 0.5x. Max score: 10,000.',
+    footerNote:
+      'One official run per category each day — once completed, that category locks with no replays, and you can inspect every matchup card anytime. Desktop shortcuts: ↑ / W (HIGHER), ↓ / S (LOWER), and ← / → to browse completed cards.',
+    gotItButton: 'Got It',
+  },
+  feedback: {
+    title: 'Send Feedback',
+    subtitle: 'Report a bug, song issue, or feature idea',
+    closeA11y: 'Close feedback modal',
+    thanksTitle: 'Thanks for the note!',
+    thanksWithEmail:
+      'Your feedback was logged with device context. We can follow up at the email you provided.',
+    thanksWithoutEmail:
+      'Your feedback was logged with device context so we can improve Chart Duel.',
+    devPreviewNote:
+      'Dev preview mode: add EXPO_PUBLIC_SENTRY_DSN in .env to deliver live reports to your Sentry inbox.',
+    backButton: 'Back to Chart Duel',
+    crashAttachedNote: 'Attached automatically to your recent crash report.',
+    topicLabel: 'Topic',
+    topics: {
+      bug: {
+        label: 'Bug',
+        placeholder: 'What went wrong? Mention the category or card if you remember.',
+      },
+      idea: {
+        label: 'Idea',
+        placeholder: 'Share a mode, feature, or tweak you would love to see in Chart Duel.',
+      },
+      song: {
+        label: 'Song / Chart',
+        placeholder: 'Spotted a broken snippet, wrong artist, or weird matchup? Let us know.',
+      },
+      other: {
+        label: 'Other',
+        placeholder: 'Say hi or share any thoughts about Chart Duel.',
+      },
+    },
+    messageLabel: 'Message',
+    emailLabel: 'Your Email (Optional)',
+    emailPlaceholder: "you@example.com — if you'd like a reply",
+    nameLabel: 'Name or Handle (Optional)',
+    namePlaceholder: 'Optional',
+    validationTooShort: 'Please enter at least a few words before sending.',
+    validationInvalidEmail: 'That reply email looks invalid — fix it or leave it blank.',
+    errorNotConnectedWithEmail:
+      'In-app feedback is not connected yet. Use the direct email button below instead.',
+    errorNotConfigured:
+      'In-app feedback is not configured yet. Add EXPO_PUBLIC_SENTRY_DSN or EXPO_PUBLIC_FEEDBACK_EMAIL.',
+    errorSendFailedWithEmail:
+      'Could not send feedback right now. Try again or use the email button below.',
+    errorSendFailed: 'Could not send feedback right now. Please try again in a moment.',
+    errorOpenEmailApp: (email) =>
+      `Could not open your email app. You can write to ${email} directly.`,
+    submitA11y: 'Submit feedback',
+    sendingButton: 'Sending...',
+    sendButton: 'Send Feedback',
+    emailDirectA11y: (email) => `Email ${email} directly`,
+    emailDirectPrefix: 'Or email ',
+    emailDirectSuffix: ' directly',
+    emailDefaultGreeting: 'Hi Chart Duel team,',
+    copyEmailButton: 'Copy',
+    copiedEmailButton: 'Copied',
+    copyEmailA11y: (email) => `Copy email address ${email}`,
+    devMailtoTip: 'Tip: set EXPO_PUBLIC_FEEDBACK_EMAIL in .env to also show a direct mailto link.',
+  },
+  crashFallback: {
+    title: 'Something Hit a Sour Note',
+    description:
+      'Chart Duel ran into an unexpected error. Your daily progress is saved locally — try reloading or let us know what happened.',
+    reloadA11y: 'Reload Chart Duel',
+    reloadButton: 'Reload Game',
+    reportA11y: 'Report what happened',
+    reportButton: 'Tell Us What Happened',
+  },
+};
+
+const es: TranslationDictionary = {
+  meta: {
+    documentTitle: 'Chart Duel — La batalla diaria de popularidad musical',
+  },
+  languageSelector: {
+    menuTitle: 'Idioma',
+    triggerA11y: (languageName) => `Idioma: ${languageName}. Cambiar idioma de la aplicación`,
+    optionA11y: (languageName, selected) =>
+      selected ? `${languageName}, seleccionado` : `Cambiar idioma a ${languageName}`,
+  },
+  categories: {
+    general: {
+      label: 'General',
+      subtitle: 'Éxitos de todos los géneros',
+    },
+    pop: {
+      label: 'Pop',
+      subtitle: 'Himnos pop en lo más alto',
+    },
+    rap: {
+      label: 'Rap',
+      subtitle: 'Pesos pesados del hip-hop y rap',
+    },
+    rock: {
+      label: 'Rock',
+      subtitle: 'Clásicos e himnos icónicos del rock',
+    },
+  },
+  home: {
+    logoA11y: 'Logotipo de Chart Duel',
+    tagline: 'La batalla diaria de popularidad musical',
+    howToPlayA11y: 'Cómo jugar',
+    categoryBadge: (category) => `Categoría: ${category}`,
+    statusDone: (formattedScore) => `HECHO • ${formattedScore} PTS`,
+    statusInProgress: (current, total) => `Carta ${current}/${total}`,
+    statusReady: 'Listo para jugar',
+    dailyDuelTitle: (category) => `Duelo diario — ${category}`,
+    completedDescription: (category) =>
+      `Completaste la partida de ${category} de hoy. Las repeticiones están bloqueadas hasta mañana, pero puedes revisar cada duelo.`,
+    readyDescription: (subtitle) =>
+      `${subtitle}. Supera 10 duelos con 10 segundos por carta y acumula tu combo hasta 1,5x.`,
+    chooseCategory: 'Elige categoría',
+    playedToday: (completed, total) => `${completed}/${total} jugadas hoy`,
+    categoryTabA11y: (category, completed) =>
+      completed ? `Categoría ${category}, completada` : `Categoría ${category}`,
+    inspectDuelCta: (category) => `Revisar duelo ${category}`,
+    resumeDuelCta: (category) => `Reanudar duelo ${category}`,
+    playDuelCta: (category) => `Jugar duelo ${category}`,
+    comingSoon: 'PRÓXIMAMENTE',
+    qrModeTitle: 'Duelo en vivo con sala QR',
+    qrModeDescription:
+      'Escanea el código de sala de un amigo para competir cara a cara con exactamente el mismo mazo en vivo.',
+    infiniteModeTitle: 'Racha infinita (Supervivencia)',
+    infiniteModeDescription:
+      'Desafío infinito de mayor o menor por las listas globales hasta tu primer fallo.',
+    feedbackBannerA11y: 'Enviar comentarios o reportar un error',
+    feedbackBannerTitle: 'Enviar comentarios o reportar un error',
+    feedbackBannerSubtitle:
+      'Comparte ideas, problemas con canciones o errores directamente con el creador',
+    feedbackBannerAction: 'Escribir',
+    footerRules: '4 categorías diarias • 10,0s por carta • 1 partida por categoría/día',
+  },
+  daily: {
+    backToHomeA11y: 'Volver al inicio',
+    inspectCardHeader: (current, total) => `Revisar ${current}/${total}`,
+    activeCardHeader: (current, total) => `Carta ${current}/${total}`,
+    viewSummaryA11y: 'Ver resumen de resultados',
+    summaryScore: (formattedScore) => `Resumen • ${formattedScore}`,
+    categoryLabel: (category) => `Categoría: ${category}`,
+    completedReviewBadge: 'Completado • Solo revisión',
+    inspectCardA11y: (cardNumber) => `Revisar carta ${cardNumber}`,
+    loadingTitle: (category) => `Cargando mazo de ${category}...`,
+    loadingSubtitle: 'Obteniendo canciones, portadas y fragmentos de audio',
+    loadErrorTitle: (category) => `No se pudo cargar el mazo de ${category} de hoy`,
+    loadErrorHttp: (category, status) =>
+      `No se pudo cargar el mazo de ${category} de hoy (HTTP ${status}).`,
+    loadErrorNetwork: 'Error de red al obtener las canciones de hoy.',
+    loadErrorFallback: 'La API diaria de música no devolvió canciones.',
+    retryLoadA11y: 'Reintentar cargar el mazo',
+    retryLoadCta: 'Reintentar carga',
+    vsBadge: 'CONTRA',
+    higherButton: 'MÁS ALTO 📈',
+    higherA11y: 'MÁS ALTO',
+    lowerButton: 'MÁS BAJO 📉',
+    lowerA11y: 'MÁS BAJO',
+    playShortcuts: 'Atajos: ↑ / W para MÁS ALTO • ↓ / S para MÁS BAJO',
+    yourPickLabel: 'Tu elección',
+    answerLabel: 'Respuesta',
+    speedLabel: 'Tiempo',
+    pickHigher: 'MÁS ALTO 📈',
+    pickLower: 'MÁS BAJO 📉',
+    pickTimedOut: 'Sin tiempo ⏱️',
+    answerTie: 'Empate (ambas valen)',
+    prevButton: 'Ant.',
+    prevCardA11y: 'Carta anterior',
+    resultsButton: 'Resultados',
+    openResultsA11y: 'Abrir resumen de resultados',
+    nextButton: 'Sig.',
+    nextCardA11y: 'Siguiente carta',
+    inspectShortcuts: 'Atajos: ← / A Ant. • → / D Sig. • R Resumen',
+  },
+  trackCard: {
+    anchorLabel: 'Canción base',
+    challengerLabel: 'Canción retadora',
+    explicitA11y: 'Contenido explícito',
+    pointsBadge: (formattedPoints) => `+${formattedPoints} PTS`,
+    correct: 'Correcto',
+    timedOut: 'Sin tiempo',
+    wrong: 'Incorrecto',
+    openTrackLabel: 'Escuchar',
+    openTrackA11y: (title) => `Escuchar ${title}`,
+    popularityRevealed: (popularity) => `Popularidad: ${popularity}/100`,
+    popularityHidden: 'Popularidad: ???',
+    pausePreviewA11y: (title) => `Pausar adelanto de ${title}`,
+    playPreviewA11y: (title) => `Reproducir adelanto de ${title}`,
+    snippetPlaying: 'Sonando',
+    snippetIdle: 'Adelanto',
+  },
+  volumeControl: {
+    closeControlsA11y: 'Cerrar controles de volumen',
+    openControlsA11y: (percent) => `Volumen al ${percent} por ciento, abrir controles de volumen`,
+    unmuteA11y: 'Activar sonido de adelantos',
+    muteA11y: 'Silenciar adelantos',
+    sliderA11y: 'Volumen de adelantos',
+  },
+  results: {
+    ranks: {
+      S: {
+        label: 'Rango S',
+        tagline: 'Oráculo de las listas • Partida impecable',
+        shortTitle: 'Oráculo de las listas',
+      },
+      A: {
+        label: 'Rango A',
+        tagline: 'Cazatalentos de platino • Instinto de élite',
+        shortTitle: 'Cazatalentos de platino',
+      },
+      B: {
+        label: 'Rango B',
+        tagline: 'Creador de éxitos • Gran oído musical',
+        shortTitle: 'Creador de éxitos',
+      },
+      C: {
+        label: 'Rango C',
+        tagline: 'Curador de listas • Buen ritmo',
+        shortTitle: 'Curador de listas',
+      },
+      D: {
+        label: 'Rango D',
+        tagline: 'Buscador de vinilos • Inténtalo mañana',
+        shortTitle: 'Buscador de vinilos',
+      },
+    },
+    headerComplete: (playDate) => `Duelo diario completado • ${playDate}`,
+    headerCompleteShort: (playDate) => `Choque diario completado • ${playDate}`,
+    categoryLabel: (category) => `Categoría: ${category}`,
+    lockNotice: '1 partida por categoría/día • Bloqueado hasta mañana',
+    finalScoreLabel: 'Puntuación final',
+    scoreLabel: 'Puntos',
+    accuracyLabel: 'Precisión',
+    comboLabel: 'Combo',
+    correctCount: (correct, total) => `${correct}/${total} aciertos`,
+    duelsCount: (correct, total) => `${correct}/${total} duelos`,
+    avgSpeedLabel: 'Tiempo medio',
+    perCardLabel: 'por carta',
+    timelineTitle: 'Resumen del mazo • Toca una carta para revisar',
+    inspectCardA11y: (cardNumber) => `Revisar carta ${cardNumber}`,
+    copiedToast: '¡Copiado al portapapeles!',
+    clipboardFailedToast: 'No se pudo copiar automáticamente — revisa los permisos del navegador.',
+    copiedScorecard: '¡Resultado copiado!',
+    shareResultsButton: 'Compartir resultados 📋',
+    shareResultsA11y: 'Compartir resultados',
+    shareResultShort: 'Compartir resultado',
+    inspectCardsButton: 'Revisar cartas',
+    homeButton: 'Inicio',
+    switchCategoryTitle: 'Cambiar categoría de hoy',
+    switchCategoryA11y: (category) => `Cambiar a la categoría ${category}`,
+    roundBreakdownTitle: 'Desglose ronda por ronda',
+    roundBreakdownShortTitle: 'Desglose de rondas',
+    tapRowToInspect: 'Toca para revisar',
+    vsSeparator: 'contra',
+    inspectRoundA11y: (roundNumber, trackA, trackB) =>
+      `Revisar ronda ${roundNumber}: ${trackA} contra ${trackB}`,
+    pickedHigher: 'Elegiste MÁS ALTO',
+    pickedLower: 'Elegiste MÁS BAJO',
+    timedOut: 'Sin tiempo',
+    timedOutZeroPts: 'Sin tiempo (0 pts)',
+    wrongGuessZeroPts: 'Respuesta incorrecta (0 pts)',
+    correct: 'Correcto',
+    wrong: 'Incorrecto',
+    answerPrefixShort: 'Resp.:',
+    answerPrefixFull: 'Respuesta:',
+    answerTieShort: 'EMPATE',
+    answerHigherShort: 'MÁS ALTO',
+    answerLowerShort: 'MÁS BAJO',
+    hitLabel: 'Acierto',
+    mobileTeaserTitle: 'Adelanto móvil',
+    mobileTeaserBody:
+      'Próximamente en iOS y Android: desbloquea fichas de repetición diaria, escudos de multiplicador 🛡️ y guardado en 1 toque en tu lista de reproducción.',
+    reportFeedbackButton: 'Reportar canción o enviar comentarios',
+    shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
+      `Chart Duel Diario ⚡ [${category}]\nPuntuación: ${formattedScore} (${rankLabel})\n${emojiRow}\nJuega en: https://chartduelgame.com`,
+    shareViewMessage: ({ playDate, themeTitle, formattedScore, correctCount, total, squares }) =>
+      `Chart Duel • ${playDate}\n${themeTitle}\nPuntuación: ${formattedScore} / 10.000 (${correctCount}/${total})\n${squares}`,
+  },
+  howToPlay: {
+    title: 'Cómo jugar a Chart Duel',
+    closeA11y: 'Cerrar ventana',
+    introBeforeCategories: 'Juega ',
+    introCategoriesBold: '4 categorías diarias',
+    introMiddle: ' (General, Pop, Rap y Rock), cada una con ',
+    introMatchupsBold: '10 duelos de canciones cara a cara',
+    introAfterMatchups: ' clasificadas según su puntuación de popularidad en streaming (0–100).',
+    higherTitle: 'MÁS ALTO (o empate)',
+    higherBody:
+      'Elige MÁS ALTO cuando la popularidad de la Canción B sea mayor o igual que la de la Canción A.',
+    lowerTitle: 'MÁS BAJO',
+    lowerBody:
+      'Elige MÁS BAJO cuando la popularidad de la Canción B sea estrictamente menor que la de la Canción A.',
+    scoringTitle: 'Velocidad de 10 segundos y combo',
+    scoringBody:
+      'Responde dentro de 10,0s para obtener una mayor bonificación de velocidad. Los aciertos seguidos suben tu combo de 1,0x hasta 1,5x; los fallos o tiempos agotados lo reinician a 0,5x. Puntuación máxima: 10.000.',
+    footerNote:
+      'Una partida oficial por categoría cada día: al completarla, esa categoría se bloquea sin repeticiones y puedes revisar cada carta en cualquier momento. Atajos en escritorio: ↑ / W (MÁS ALTO), ↓ / S (MÁS BAJO) y ← / → para navegar por las cartas completadas.',
+    gotItButton: 'Entendido',
+  },
+  feedback: {
+    title: 'Enviar comentarios',
+    subtitle: 'Reporta un error, problema con una canción o idea',
+    closeA11y: 'Cerrar formulario de comentarios',
+    thanksTitle: '¡Gracias por tu mensaje!',
+    thanksWithEmail:
+      'Tus comentarios se registraron con el contexto del dispositivo. Podremos responderte al correo que indicaste.',
+    thanksWithoutEmail:
+      'Tus comentarios se registraron con el contexto del dispositivo para ayudarnos a mejorar Chart Duel.',
+    devPreviewNote:
+      'Modo de vista previa en desarrollo: añade EXPO_PUBLIC_SENTRY_DSN en .env para enviar reportes reales a tu bandeja de Sentry.',
+    backButton: 'Volver a Chart Duel',
+    crashAttachedNote: 'Adjuntado automáticamente a tu informe de error reciente.',
+    topicLabel: 'Tema',
+    topics: {
+      bug: {
+        label: 'Error',
+        placeholder: '¿Qué falló? Indica la categoría o la carta si la recuerdas.',
+      },
+      idea: {
+        label: 'Idea',
+        placeholder: 'Comparte un modo, función o mejora que te gustaría ver en Chart Duel.',
+      },
+      song: {
+        label: 'Canción / Lista',
+        placeholder:
+          '¿Viste un adelanto roto, un artista incorrecto o un duelo extraño? Cuéntanoslo.',
+      },
+      other: {
+        label: 'Otro',
+        placeholder: 'Saluda o comparte cualquier comentario sobre Chart Duel.',
+      },
+    },
+    messageLabel: 'Mensaje',
+    emailLabel: 'Tu correo electrónico (Opcional)',
+    emailPlaceholder: 'tu@ejemplo.com — si deseas una respuesta',
+    nameLabel: 'Nombre o usuario (Opcional)',
+    namePlaceholder: 'Opcional',
+    validationTooShort: 'Por favor, escribe al menos unas palabras antes de enviar.',
+    validationInvalidEmail:
+      'Ese correo de respuesta no parece válido — corrígelo o déjalo en blanco.',
+    errorNotConnectedWithEmail:
+      'Los comentarios en la app aún no están conectados. Usa el botón de correo directo de abajo.',
+    errorNotConfigured:
+      'Los comentarios en la app aún no están configurados. Añade EXPO_PUBLIC_SENTRY_DSN o EXPO_PUBLIC_FEEDBACK_EMAIL.',
+    errorSendFailedWithEmail:
+      'No se pudieron enviar tus comentarios ahora mismo. Inténtalo de nuevo o usa el botón de correo de abajo.',
+    errorSendFailed:
+      'No se pudieron enviar tus comentarios ahora mismo. Inténtalo de nuevo en un momento.',
+    errorOpenEmailApp: (email) =>
+      `No se pudo abrir tu aplicación de correo. Puedes escribir directamente a ${email}.`,
+    submitA11y: 'Enviar comentarios',
+    sendingButton: 'Enviando...',
+    sendButton: 'Enviar comentarios',
+    emailDirectA11y: (email) => `Enviar correo directo a ${email}`,
+    emailDirectPrefix: 'O escribe a ',
+    emailDirectSuffix: ' directamente',
+    emailDefaultGreeting: 'Hola equipo de Chart Duel,',
+    copyEmailButton: 'Copiar',
+    copiedEmailButton: 'Copiado',
+    copyEmailA11y: (email) => `Copiar dirección de correo ${email}`,
+    devMailtoTip:
+      'Consejo: configura EXPO_PUBLIC_FEEDBACK_EMAIL en .env para mostrar también un enlace de correo directo.',
+  },
+  crashFallback: {
+    title: 'Algo desafinó',
+    description:
+      'Chart Duel encontró un error inesperado. Tu progreso diario está guardado localmente — prueba a recargar o cuéntanos qué pasó.',
+    reloadA11y: 'Recargar Chart Duel',
+    reloadButton: 'Recargar juego',
+    reportA11y: 'Reportar lo ocurrido',
+    reportButton: 'Cuéntanos qué pasó',
+  },
+};
+
+const fr: TranslationDictionary = {
+  meta: {
+    documentTitle: 'Chart Duel — Le duel quotidien de popularité musicale',
+  },
+  languageSelector: {
+    menuTitle: 'Langue',
+    triggerA11y: (languageName) => `Langue : ${languageName}. Changer la langue de l'application`,
+    optionA11y: (languageName, selected) =>
+      selected ? `${languageName}, sélectionnée` : `Passer la langue en ${languageName}`,
+  },
+  categories: {
+    general: {
+      label: 'Général',
+      subtitle: 'Succès tous genres confondus',
+    },
+    pop: {
+      label: 'Pop',
+      subtitle: 'Hymnes pop au sommet des classements',
+    },
+    rap: {
+      label: 'Rap',
+      subtitle: 'Poids lourds du hip-hop et du rap',
+    },
+    rock: {
+      label: 'Rock',
+      subtitle: 'Classiques et hymnes rock cultes',
+    },
+  },
+  home: {
+    logoA11y: 'Logo Chart Duel',
+    tagline: 'Le duel quotidien de popularité musicale',
+    howToPlayA11y: 'Comment jouer',
+    categoryBadge: (category) => `Catégorie : ${category}`,
+    statusDone: (formattedScore) => `TERMINÉ • ${formattedScore} PTS`,
+    statusInProgress: (current, total) => `Carte ${current}/${total}`,
+    statusReady: 'Prêt à jouer',
+    dailyDuelTitle: (category) => `Duel quotidien — ${category}`,
+    completedDescription: (category) =>
+      `Vous avez terminé le duel ${category} du jour. Les nouvelles parties sont verrouillées jusqu'à demain, mais vous pouvez consulter chaque duel.`,
+    readyDescription: (subtitle) =>
+      `${subtitle}. Remportez 10 duels en 10 secondes par carte et montez votre combo jusqu'à 1,5x.`,
+    chooseCategory: 'Choisir une catégorie',
+    playedToday: (completed, total) => `${completed}/${total} jouées aujourd'hui`,
+    categoryTabA11y: (category, completed) =>
+      completed ? `Catégorie ${category}, terminée` : `Catégorie ${category}`,
+    inspectDuelCta: (category) => `Voir le duel ${category}`,
+    resumeDuelCta: (category) => `Reprendre le duel ${category}`,
+    playDuelCta: (category) => `Jouer au duel ${category}`,
+    comingSoon: 'BIENTÔT',
+    qrModeTitle: 'Duel en direct via salon QR',
+    qrModeDescription:
+      "Scannez le code d'un ami pour vous affronter en tête-à-tête sur exactement la même série de titres.",
+    infiniteModeTitle: 'Série infinie (Survie)',
+    infiniteModeDescription:
+      "Défi sans fin de plus ou moins à travers les classements mondiaux jusqu'à votre première erreur.",
+    feedbackBannerA11y: 'Envoyer un avis ou signaler un problème',
+    feedbackBannerTitle: 'Envoyer un avis ou signaler un problème',
+    feedbackBannerSubtitle:
+      'Partagez vos idées, problèmes de titres ou anomalies directement avec le créateur',
+    feedbackBannerAction: 'Écrire',
+    footerRules: '4 catégories par jour • 10,0s par carte • 1 partie par catégorie/jour',
+  },
+  daily: {
+    backToHomeA11y: "Retour à l'accueil",
+    inspectCardHeader: (current, total) => `Aperçu ${current}/${total}`,
+    activeCardHeader: (current, total) => `Carte ${current}/${total}`,
+    viewSummaryA11y: 'Voir le résumé des résultats',
+    summaryScore: (formattedScore) => `Résumé • ${formattedScore}`,
+    categoryLabel: (category) => `Catégorie : ${category}`,
+    completedReviewBadge: 'Terminé • Consultation',
+    inspectCardA11y: (cardNumber) => `Voir la carte ${cardNumber}`,
+    loadingTitle: (category) => `Chargement de la série ${category}...`,
+    loadingSubtitle: 'Récupération des titres, pochettes et extraits audio',
+    loadErrorTitle: (category) => `Impossible de charger la série ${category} du jour`,
+    loadErrorHttp: (category, status) =>
+      `Impossible de charger la série ${category} du jour (HTTP ${status}).`,
+    loadErrorNetwork: 'Erreur réseau lors de la récupération des titres du jour.',
+    loadErrorFallback: "Aucun titre renvoyé par l'API musicale quotidienne.",
+    retryLoadA11y: 'Réessayer de charger la série',
+    retryLoadCta: 'Réessayer',
+    vsBadge: 'CONTRE',
+    higherButton: 'PLUS HAUT 📈',
+    higherA11y: 'PLUS HAUT',
+    lowerButton: 'PLUS BAS 📉',
+    lowerA11y: 'PLUS BAS',
+    playShortcuts: 'Raccourcis : ↑ / W / Z pour PLUS HAUT • ↓ / S pour PLUS BAS',
+    yourPickLabel: 'Votre choix',
+    answerLabel: 'Réponse',
+    speedLabel: 'Vitesse',
+    pickHigher: 'PLUS HAUT 📈',
+    pickLower: 'PLUS BAS 📉',
+    pickTimedOut: 'Temps écoulé ⏱️',
+    answerTie: 'Égalité (les deux comptent)',
+    prevButton: 'Préc.',
+    prevCardA11y: 'Carte précédente',
+    resultsButton: 'Résultats',
+    openResultsA11y: 'Ouvrir le résumé des résultats',
+    nextButton: 'Suiv.',
+    nextCardA11y: 'Carte suivante',
+    inspectShortcuts: 'Raccourcis : ← / A / Q Préc. • → / D Suiv. • R Résumé',
+  },
+  trackCard: {
+    anchorLabel: 'Titre de référence',
+    challengerLabel: 'Titre adversaire',
+    explicitA11y: 'Contenu explicite',
+    pointsBadge: (formattedPoints) => `+${formattedPoints} PTS`,
+    correct: 'Juste',
+    timedOut: 'Temps écoulé',
+    wrong: 'Incorrect',
+    openTrackLabel: 'Écouter',
+    openTrackA11y: (title) => `Écouter ${title}`,
+    popularityRevealed: (popularity) => `Popularité : ${popularity}/100`,
+    popularityHidden: 'Popularité : ???',
+    pausePreviewA11y: (title) => `Mettre en pause l'extrait de ${title}`,
+    playPreviewA11y: (title) => `Écouter l'extrait de ${title}`,
+    snippetPlaying: 'En cours',
+    snippetIdle: 'Extrait',
+  },
+  volumeControl: {
+    closeControlsA11y: 'Fermer les contrôles de volume',
+    openControlsA11y: (percent) => `Volume à ${percent} pour cent, ouvrir les contrôles de volume`,
+    unmuteA11y: 'Réactiver le son des extraits',
+    muteA11y: 'Couper le son des extraits',
+    sliderA11y: 'Volume des extraits',
+  },
+  results: {
+    ranks: {
+      S: {
+        label: 'Rang S',
+        tagline: 'Oracle des classements • Parcours sans faute',
+        shortTitle: 'Oracle des classements',
+      },
+      A: {
+        label: 'Rang A',
+        tagline: "Dénicheur Platine • Instinct d'élite",
+        shortTitle: 'Dénicheur Platine',
+      },
+      B: {
+        label: 'Rang B',
+        tagline: 'Faiseur de tubes • Fin connaisseur',
+        shortTitle: 'Faiseur de tubes',
+      },
+      C: {
+        label: 'Rang C',
+        tagline: 'Sélecteur musical • Rythme solide',
+        shortTitle: 'Sélecteur musical',
+      },
+      D: {
+        label: 'Rang D',
+        tagline: 'Chineur de vinyles • À demain',
+        shortTitle: 'Chineur de vinyles',
+      },
+    },
+    headerComplete: (playDate) => `Duel quotidien terminé • ${playDate}`,
+    headerCompleteShort: (playDate) => `Duel du jour terminé • ${playDate}`,
+    categoryLabel: (category) => `Catégorie : ${category}`,
+    lockNotice: "1 partie par catégorie/jour • Verrouillé jusqu'à demain",
+    finalScoreLabel: 'Score final',
+    scoreLabel: 'Score',
+    accuracyLabel: 'Précision',
+    comboLabel: 'Combo',
+    correctCount: (correct, total) => `${correct}/${total} bonnes réponses`,
+    duelsCount: (correct, total) => `${correct}/${total} duels`,
+    avgSpeedLabel: 'Vitesse moy.',
+    perCardLabel: 'par carte',
+    timelineTitle: 'Chronologie des cartes • Touchez une carte pour voir',
+    inspectCardA11y: (cardNumber) => `Voir la carte ${cardNumber}`,
+    copiedToast: 'Copié dans le presse-papiers !',
+    clipboardFailedToast: 'Impossible de copier automatiquement — vérifiez les permissions du navigateur.',
+    copiedScorecard: 'Score copié !',
+    shareResultsButton: 'Partager les résultats 📋',
+    shareResultsA11y: 'Partager les résultats',
+    shareResultShort: 'Partager le résultat',
+    inspectCardsButton: 'Voir les cartes',
+    homeButton: 'Accueil',
+    switchCategoryTitle: 'Changer la catégorie du jour',
+    switchCategoryA11y: (category) => `Passer à la catégorie ${category}`,
+    roundBreakdownTitle: 'Détail manche par manche',
+    roundBreakdownShortTitle: 'Détail des manches',
+    tapRowToInspect: 'Touchez pour voir',
+    vsSeparator: 'contre',
+    inspectRoundA11y: (roundNumber, trackA, trackB) =>
+      `Voir la manche ${roundNumber} : ${trackA} contre ${trackB}`,
+    pickedHigher: 'Choisi PLUS HAUT',
+    pickedLower: 'Choisi PLUS BAS',
+    timedOut: 'Temps écoulé',
+    timedOutZeroPts: 'Temps écoulé (0 pt)',
+    wrongGuessZeroPts: 'Mauvaise réponse (0 pt)',
+    correct: 'Juste',
+    wrong: 'Incorrect',
+    answerPrefixShort: 'Rép. :',
+    answerPrefixFull: 'Réponse :',
+    answerTieShort: 'ÉGALITÉ',
+    answerHigherShort: 'PLUS HAUT',
+    answerLowerShort: 'PLUS BAS',
+    hitLabel: 'Réussi',
+    mobileTeaserTitle: 'Aperçu mobile',
+    mobileTeaserBody:
+      'Bientôt sur iOS et Android : débloquez des jetons de reprise quotidiens, des boucliers de multiplicateur 🛡️ et la sauvegarde en 1 clic vers votre liste de lecture !',
+    reportFeedbackButton: 'Signaler un titre ou envoyer un avis',
+    shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
+      `Chart Duel Quotidien ⚡ [${category}]\nScore : ${formattedScore} (${rankLabel})\n${emojiRow}\nJouez sur : https://chartduelgame.com`,
+    shareViewMessage: ({ playDate, themeTitle, formattedScore, correctCount, total, squares }) =>
+      `Chart Duel • ${playDate}\n${themeTitle}\nScore : ${formattedScore} / 10 000 (${correctCount}/${total})\n${squares}`,
+  },
+  howToPlay: {
+    title: 'Comment jouer à Chart Duel',
+    closeA11y: 'Fermer la fenêtre',
+    introBeforeCategories: 'Jouez à ',
+    introCategoriesBold: '4 catégories quotidiennes',
+    introMiddle: ' (Général, Pop, Rap et Rock), chacune composée de ',
+    introMatchupsBold: '10 duels musicaux en tête-à-tête',
+    introAfterMatchups: ' classés selon leur score de popularité en streaming (0–100).',
+    higherTitle: 'PLUS HAUT (ou égalité)',
+    higherBody:
+      'Choisissez PLUS HAUT lorsque la popularité du Titre B est supérieure ou égale à celle du Titre A.',
+    lowerTitle: 'PLUS BAS',
+    lowerBody:
+      'Choisissez PLUS BAS lorsque la popularité du Titre B est strictement inférieure à celle du Titre A.',
+    scoringTitle: 'Score de vitesse (10 s) et combo',
+    scoringBody:
+      "Répondez en moins de 10,0s pour un bonus de vitesse plus élevé. Les bonnes réponses d'affilée augmentent votre combo de 1,0x à 1,5x ; une erreur ou un temps écoulé le réinitialise à 0,5x. Score max : 10 000.",
+    footerNote:
+      'Une partie officielle par catégorie chaque jour : une fois terminée, la catégorie est verrouillée sans nouvelle tentative et vous pouvez consulter chaque carte à tout moment. Raccourcis clavier : ↑ / W / Z (PLUS HAUT), ↓ / S (PLUS BAS) et ← / → pour parcourir les cartes terminées.',
+    gotItButton: 'Compris',
+  },
+  feedback: {
+    title: 'Envoyer un avis',
+    subtitle: 'Signalez un problème, un souci de titre ou une idée',
+    closeA11y: "Fermer la fenêtre d'avis",
+    thanksTitle: 'Merci pour votre message !',
+    thanksWithEmail:
+      "Votre avis a été enregistré avec les informations de l'appareil. Nous pourrons vous répondre à l'adresse indiquée.",
+    thanksWithoutEmail:
+      "Votre avis a été enregistré avec les informations de l'appareil afin d'améliorer Chart Duel.",
+    devPreviewNote:
+      'Mode aperçu développement : ajoutez EXPO_PUBLIC_SENTRY_DSN dans .env pour envoyer les rapports en direct vers votre boîte Sentry.',
+    backButton: 'Retour à Chart Duel',
+    crashAttachedNote: 'Joint automatiquement à votre dernier rapport de plantage.',
+    topicLabel: 'Sujet',
+    topics: {
+      bug: {
+        label: 'Problème',
+        placeholder: 'Que s’est-il passé ? Mentionnez la catégorie ou la carte si vous vous en souvenez.',
+      },
+      idea: {
+        label: 'Idée',
+        placeholder:
+          'Partagez un mode, une fonctionnalité ou une amélioration que vous aimeriez voir dans Chart Duel.',
+      },
+      song: {
+        label: 'Titre / Classement',
+        placeholder:
+          'Un extrait cassé, un mauvais artiste ou un duel étrange ? Faites-le-nous savoir.',
+      },
+      other: {
+        label: 'Autre',
+        placeholder: 'Dites bonjour ou partagez vos impressions sur Chart Duel.',
+      },
+    },
+    messageLabel: 'Message',
+    emailLabel: 'Votre e-mail (Optionnel)',
+    emailPlaceholder: 'vous@exemple.com — si vous souhaitez une réponse',
+    nameLabel: 'Nom ou pseudo (Optionnel)',
+    namePlaceholder: 'Optionnel',
+    validationTooShort: 'Veuillez saisir au moins quelques mots avant d’envoyer.',
+    validationInvalidEmail:
+      'Cette adresse e-mail semble invalide — corrigez-la ou laissez le champ vide.',
+    errorNotConnectedWithEmail:
+      "L'envoi d'avis dans l'application n'est pas encore connecté. Utilisez le bouton e-mail direct ci-dessous.",
+    errorNotConfigured:
+      "L'envoi d'avis dans l'application n'est pas encore configuré. Ajoutez EXPO_PUBLIC_SENTRY_DSN ou EXPO_PUBLIC_FEEDBACK_EMAIL.",
+    errorSendFailedWithEmail:
+      "Impossible d'envoyer votre avis pour le moment. Réessayez ou utilisez le bouton e-mail ci-dessous.",
+    errorSendFailed:
+      "Impossible d'envoyer votre avis pour le moment. Veuillez réessayer dans un instant.",
+    errorOpenEmailApp: (email) =>
+      `Impossible d'ouvrir votre application e-mail. Vous pouvez écrire directement à ${email}.`,
+    submitA11y: "Envoyer l'avis",
+    sendingButton: 'Envoi...',
+    sendButton: 'Envoyer un avis',
+    emailDirectA11y: (email) => `Envoyer un e-mail directement à ${email}`,
+    emailDirectPrefix: 'Ou écrivez directement à ',
+    emailDirectSuffix: '',
+    emailDefaultGreeting: "Bonjour l'équipe Chart Duel,",
+    copyEmailButton: 'Copier',
+    copiedEmailButton: 'Copié',
+    copyEmailA11y: (email) => `Copier l'adresse e-mail ${email}`,
+    devMailtoTip:
+      'Astuce : définissez EXPO_PUBLIC_FEEDBACK_EMAIL dans .env pour afficher aussi un lien de messagerie direct.',
+  },
+  crashFallback: {
+    title: "Une fausse note s'est produite",
+    description:
+      'Chart Duel a rencontré une erreur inattendue. Votre progression quotidienne est enregistrée localement — essayez de recharger ou dites-nous ce qui s’est passé.',
+    reloadA11y: 'Recharger Chart Duel',
+    reloadButton: 'Recharger le jeu',
+    reportA11y: 'Signaler ce qui s’est passé',
+    reportButton: 'Dites-nous ce qui s’est passé',
+  },
+};
+
+export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
+  en,
+  es,
+  fr,
+};
