@@ -312,7 +312,7 @@ export default function DailyDuelScreen() {
     <SafeAreaView className="flex-1 bg-[#090D16]">
       <ScrollView
         className="flex-1"
-        contentContainerClassName="flex-grow px-4 pt-3 pb-10"
+        contentContainerClassName="flex-grow px-4 pt-3 pb-12"
         showsVerticalScrollIndicator={false}>
         <View className="flex-1 justify-between gap-3">
           {/* Top Navigation & HUD */}
