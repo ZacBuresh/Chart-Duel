@@ -1,4 +1,4 @@
-# ⚡ Chart Duel — The Daily Spotify Popularity Battle
+# ⚡ Chart Duel — The Daily Music Popularity Battle
 
 **Think you know what the world is actually listening to? Prove it—ten seconds at a time.**
 
@@ -11,7 +11,7 @@ Whether you're a lifelong crate digger, a Top-40 obsessive, or the friend who al
 ## Why You'll Be Hooked
 
 - **Four Fresh Daily Arenas:** Take on a brand-new 10-matchup deck every day across **General** (*all-genre chart hits*), **Pop** (*chart-topping pop anthems*), **Rap** (*hip-hop & rap heavyweights*), and **Rock** (*iconic rock classics & anthems*). Everyone gets the exact same daily decks, so every score is a true apples-to-apples showdown.
-- **Instant 30-Second Audio Snippets:** Don't just read a song title—*hear it*. Challenger track previews play automatically as you duel, backed by crisp album artwork, release years, explicit badges, smooth volume controls, and direct links to jump straight to any track on Spotify.
+- **Instant 30-Second Audio Snippets:** Don't just read a song title—*hear it*. Challenger track previews play automatically as you duel, backed by crisp album artwork, release years, explicit badges, smooth volume controls, and direct links to listen to any full track.
 - **High-Stakes Speed & Combo Scoring:** Every millisecond counts. Lock in your call quickly for a bigger speed bonus and stack consecutive correct answers to ramp your combo multiplier from **1.0x up to 1.5x**—miss or time out and your multiplier drops to **0.5x**. Push for the coveted **10,000-point** ceiling and claim **S-Rank (Chart Oracle)** status.
 - **One Official Run. Endless Bragging Rights:** You get one official shot per category each day. Once you finish, copy your spoiler-free emoji scorecard and rank grade (**S-Rank Chart Oracle** down to **D-Rank Crate Digger**) in one tap, then inspect every matchup card, pick, answer, and reaction time whenever you want.
 - **Play Effortlessly Anywhere:** Designed with a sleek dark-mode arena that feels native on mobile browsers and flies on desktop with instant keyboard shortcuts (`↑` / `W` for Higher, `↓` / `S` for Lower, `←` / `→` to review cards). Switch seamlessly between **English**, **Español**, and **Français**, and send ideas or song reports straight to the creator from inside the app.
@@ -20,7 +20,7 @@ Whether you're a lifelong crate digger, a Top-40 obsessive, or the friend who al
 
 - **QR Lobby Live Duel:** Scan a friend's room code and go head-to-head on the exact same live track deck.
 - **Chart Run (Infinite Survival):** Ride an endless higher-or-lower streak across global charts until your first miss.
-- **iOS & Android Release:** Unlock Daily Re-Run Tokens, Multiplier Shields 🛡️, and 1-Tap Save to Spotify Playlist.
+- **iOS & Android Release:** Unlock Daily Re-Run Tokens, Multiplier Shields 🛡️, and 1-Tap Save to Playlist.
 
 ---
 

@@ -140,7 +140,8 @@ export interface TranslationDictionary {
     correct: string;
     timedOut: string;
     wrong: string;
-    openOnSpotifyA11y: (title: string) => string;
+    openTrackLabel: string;
+    openTrackA11y: (title: string) => string;
     popularityRevealed: (popularity: number) => string;
     popularityHidden: string;
     pausePreviewA11y: (title: string) => string;
@@ -282,7 +283,7 @@ export interface TranslationDictionary {
 
 const en: TranslationDictionary = {
   meta: {
-    documentTitle: 'Chart Duel — The Daily Spotify Popularity Battle',
+    documentTitle: 'Chart Duel — The Daily Music Popularity Battle',
   },
   languageSelector: {
     menuTitle: 'Language',
@@ -310,7 +311,7 @@ const en: TranslationDictionary = {
   },
   home: {
     logoA11y: 'Chart Duel logo',
-    tagline: 'The Daily Spotify Popularity Battle',
+    tagline: 'The Daily Music Popularity Battle',
     howToPlayA11y: 'How to play',
     categoryBadge: (category) => `Category: ${category}`,
     statusDone: (formattedScore) => `DONE • ${formattedScore} PTS`,
@@ -388,7 +389,8 @@ const en: TranslationDictionary = {
     correct: 'Correct',
     timedOut: 'Timed Out',
     wrong: 'Wrong',
-    openOnSpotifyA11y: (title) => `Open ${title} on Spotify`,
+    openTrackLabel: 'Listen',
+    openTrackA11y: (title) => `Listen to ${title}`,
     popularityRevealed: (popularity) => `Popularity: ${popularity}/100`,
     popularityHidden: 'Popularity: ???',
     pausePreviewA11y: (title) => `Pause ${title} preview`,
@@ -476,7 +478,7 @@ const en: TranslationDictionary = {
     hitLabel: 'Hit',
     mobileTeaserTitle: 'Mobile Sneak Peek',
     mobileTeaserBody:
-      'Coming Soon to iOS & Android: Unlock Daily Re-Run Tokens, Multiplier Shields 🛡️, and 1-Tap Save to Spotify Playlist!',
+      'Coming Soon to iOS & Android: Unlock Daily Re-Run Tokens, Multiplier Shields 🛡️, and 1-Tap Save to Playlist!',
     reportFeedbackButton: 'Report Song / Send Feedback',
     shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
       `Chart Duel Daily ⚡ [${category}]\nScore: ${formattedScore} (${rankLabel})\n${emojiRow}\nPlay at: https://chartduelgame.com`,
@@ -490,7 +492,7 @@ const en: TranslationDictionary = {
     introCategoriesBold: '4 daily categories',
     introMiddle: ' (General, Pop, Rap, and Rock) — each with ',
     introMatchupsBold: '10 head-to-head track matchups',
-    introAfterMatchups: ' ranked by Spotify-style popularity scores (0–100).',
+    introAfterMatchups: ' ranked by streaming popularity scores (0–100).',
     higherTitle: 'HIGHER (or Tie)',
     higherBody: "Pick HIGHER when Track B's popularity is greater than or equal to Track A's.",
     lowerTitle: 'LOWER',
@@ -575,7 +577,7 @@ const en: TranslationDictionary = {
 
 const es: TranslationDictionary = {
   meta: {
-    documentTitle: 'Chart Duel — La batalla diaria de popularidad en Spotify',
+    documentTitle: 'Chart Duel — La batalla diaria de popularidad musical',
   },
   languageSelector: {
     menuTitle: 'Idioma',
@@ -603,7 +605,7 @@ const es: TranslationDictionary = {
   },
   home: {
     logoA11y: 'Logotipo de Chart Duel',
-    tagline: 'La batalla diaria de popularidad en Spotify',
+    tagline: 'La batalla diaria de popularidad musical',
     howToPlayA11y: 'Cómo jugar',
     categoryBadge: (category) => `Categoría: ${category}`,
     statusDone: (formattedScore) => `HECHO • ${formattedScore} PTS`,
@@ -682,7 +684,8 @@ const es: TranslationDictionary = {
     correct: 'Correcto',
     timedOut: 'Sin tiempo',
     wrong: 'Incorrecto',
-    openOnSpotifyA11y: (title) => `Abrir ${title} en Spotify`,
+    openTrackLabel: 'Escuchar',
+    openTrackA11y: (title) => `Escuchar ${title}`,
     popularityRevealed: (popularity) => `Popularidad: ${popularity}/100`,
     popularityHidden: 'Popularidad: ???',
     pausePreviewA11y: (title) => `Pausar adelanto de ${title}`,
@@ -770,7 +773,7 @@ const es: TranslationDictionary = {
     hitLabel: 'Acierto',
     mobileTeaserTitle: 'Adelanto móvil',
     mobileTeaserBody:
-      'Próximamente en iOS y Android: desbloquea fichas de repetición diaria, escudos de multiplicador 🛡️ y guardado en 1 toque en tu lista de Spotify.',
+      'Próximamente en iOS y Android: desbloquea fichas de repetición diaria, escudos de multiplicador 🛡️ y guardado en 1 toque en tu lista de reproducción.',
     reportFeedbackButton: 'Reportar canción o enviar comentarios',
     shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
       `Chart Duel Diario ⚡ [${category}]\nPuntuación: ${formattedScore} (${rankLabel})\n${emojiRow}\nJuega en: https://chartduelgame.com`,
@@ -784,7 +787,7 @@ const es: TranslationDictionary = {
     introCategoriesBold: '4 categorías diarias',
     introMiddle: ' (General, Pop, Rap y Rock), cada una con ',
     introMatchupsBold: '10 duelos de canciones cara a cara',
-    introAfterMatchups: ' clasificadas según su popularidad estilo Spotify (0–100).',
+    introAfterMatchups: ' clasificadas según su puntuación de popularidad en streaming (0–100).',
     higherTitle: 'MÁS ALTO (o empate)',
     higherBody:
       'Elige MÁS ALTO cuando la popularidad de la Canción B sea mayor o igual que la de la Canción A.',
@@ -875,7 +878,7 @@ const es: TranslationDictionary = {
 
 const fr: TranslationDictionary = {
   meta: {
-    documentTitle: 'Chart Duel — Le duel quotidien de popularité Spotify',
+    documentTitle: 'Chart Duel — Le duel quotidien de popularité musicale',
   },
   languageSelector: {
     menuTitle: 'Langue',
@@ -903,7 +906,7 @@ const fr: TranslationDictionary = {
   },
   home: {
     logoA11y: 'Logo Chart Duel',
-    tagline: 'Le duel quotidien de popularité Spotify',
+    tagline: 'Le duel quotidien de popularité musicale',
     howToPlayA11y: 'Comment jouer',
     categoryBadge: (category) => `Catégorie : ${category}`,
     statusDone: (formattedScore) => `TERMINÉ • ${formattedScore} PTS`,
@@ -982,7 +985,8 @@ const fr: TranslationDictionary = {
     correct: 'Juste',
     timedOut: 'Temps écoulé',
     wrong: 'Incorrect',
-    openOnSpotifyA11y: (title) => `Ouvrir ${title} sur Spotify`,
+    openTrackLabel: 'Écouter',
+    openTrackA11y: (title) => `Écouter ${title}`,
     popularityRevealed: (popularity) => `Popularité : ${popularity}/100`,
     popularityHidden: 'Popularité : ???',
     pausePreviewA11y: (title) => `Mettre en pause l'extrait de ${title}`,
@@ -1070,7 +1074,7 @@ const fr: TranslationDictionary = {
     hitLabel: 'Réussi',
     mobileTeaserTitle: 'Aperçu mobile',
     mobileTeaserBody:
-      'Bientôt sur iOS et Android : débloquez des jetons de reprise quotidiens, des boucliers de multiplicateur 🛡️ et la sauvegarde en 1 clic vers une liste de lecture Spotify !',
+      'Bientôt sur iOS et Android : débloquez des jetons de reprise quotidiens, des boucliers de multiplicateur 🛡️ et la sauvegarde en 1 clic vers votre liste de lecture !',
     reportFeedbackButton: 'Signaler un titre ou envoyer un avis',
     shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
       `Chart Duel Quotidien ⚡ [${category}]\nScore : ${formattedScore} (${rankLabel})\n${emojiRow}\nJouez sur : https://chartduelgame.com`,
@@ -1084,7 +1088,7 @@ const fr: TranslationDictionary = {
     introCategoriesBold: '4 catégories quotidiennes',
     introMiddle: ' (Général, Pop, Rap et Rock), chacune composée de ',
     introMatchupsBold: '10 duels musicaux en tête-à-tête',
-    introAfterMatchups: ' classés selon leur score de popularité façon Spotify (0–100).',
+    introAfterMatchups: ' classés selon leur score de popularité en streaming (0–100).',
     higherTitle: 'PLUS HAUT (ou égalité)',
     higherBody:
       'Choisissez PLUS HAUT lorsque la popularité du Titre B est supérieure ou égale à celle du Titre A.',

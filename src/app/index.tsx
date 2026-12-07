@@ -33,7 +33,7 @@ import {
   type DuelCategory,
 } from '../../services/supabase';
 
-const appIcon = require('../../assets/images/icon.png');
+const headerLogo = require('../../assets/images/header-logo.png');
 
 interface LockedModeCardProps {
   badgeLabel: string;
@@ -157,14 +157,12 @@ export default function HomeScreen() {
             {/* Header */}
             <View className="z-40 flex-row items-center justify-between gap-2.5">
               <View className="min-w-0 flex-1 flex-row items-center gap-3">
-                <View className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl border border-emerald-400/35 bg-[#090D16]">
-                  <Image
-                    source={appIcon}
-                    accessibilityLabel={t.home.logoA11y}
-                    style={{ width: '100%', height: '100%' }}
-                    contentFit="cover"
-                  />
-                </View>
+                <Image
+                  source={headerLogo}
+                  accessibilityLabel={t.home.logoA11y}
+                  style={{ width: 56, height: 56, flexShrink: 0 }}
+                  contentFit="contain"
+                />
 
                 <View className="min-w-0 flex-1">
                   <Text

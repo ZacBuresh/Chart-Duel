@@ -83,7 +83,7 @@ export function TrackCard({
         ? 'text-emerald-200'
         : 'text-rose-200';
 
-  const handleOpenSpotify = () => {
+  const handleOpenTrack = () => {
     if (!track.spotify_url) return;
     trackFeatureUsed('spotify_track_open', { role });
     void Linking.openURL(track.spotify_url).catch(() => {
@@ -137,10 +137,12 @@ export function TrackCard({
         ) : showScore && track.spotify_url ? (
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel={t.trackCard.openOnSpotifyA11y(track.title)}
-            onPress={handleOpenSpotify}
+            accessibilityLabel={t.trackCard.openTrackA11y(track.title)}
+            onPress={handleOpenTrack}
             className="flex-row items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 hover:bg-emerald-500/20">
-            <Text className="text-[10px] font-bold text-emerald-300">Spotify</Text>
+            <Text className="text-[10px] font-bold text-emerald-300">
+              {t.trackCard.openTrackLabel}
+            </Text>
             <ExternalLink size={10} color="#6EE7B7" />
           </Pressable>
         ) : null}
