@@ -155,7 +155,14 @@ function FeedbackModalBody({
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       className="flex-1 bg-black/75">
       <ScrollView
-        contentContainerClassName="flex-grow items-center justify-center p-4"
+        contentContainerClassName="flex-grow items-center justify-center px-4 pt-4 pb-10"
+        style={
+          Platform.OS === 'web'
+            ? ({
+                paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+              } as unknown as object)
+            : undefined
+        }
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
           <View className="w-full max-w-md rounded-3xl border border-[#1E293B] bg-[#111827] p-6">

@@ -230,7 +230,15 @@ export function ResultsModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onHome}>
-      <View className="flex-1 items-center justify-center bg-black/80 px-4 py-6">
+      <View
+        className="flex-1 items-center justify-center bg-black/80 px-4 pt-4 pb-8"
+        style={
+          Platform.OS === 'web'
+            ? ({
+                paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))',
+              } as unknown as object)
+            : undefined
+        }>
         <View className="max-h-full w-full max-w-[448px] overflow-hidden rounded-3xl border border-[#1E293B] bg-[#090D16] shadow-2xl">
           <ScrollView
             contentContainerClassName="p-5 gap-4"
