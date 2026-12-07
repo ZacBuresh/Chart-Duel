@@ -1,4 +1,4 @@
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { ArrowDown, ArrowUp, Clock, Sparkles, X, Zap } from 'lucide-react-native';
 
 import { useI18n } from '@/i18n';
@@ -13,8 +13,19 @@ export function HowToPlayModal({ visible, onClose }: HowToPlayModalProps) {
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View className="flex-1 items-center justify-center bg-black/75 p-4">
-        <View className="w-full max-w-md rounded-3xl border border-[#2A2E47] bg-[#141625] p-6">
+      <View
+        className="flex-1 bg-black/75"
+        style={
+          Platform.OS === 'web'
+            ? ({
+                paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+              } as unknown as object)
+            : undefined
+        }>
+        <ScrollView
+          contentContainerClassName="flex-grow items-center justify-center px-4 pt-4 pb-10"
+          showsVerticalScrollIndicator={false}>
+          <View className="w-full max-w-md rounded-3xl border border-[#2A2E47] bg-[#141625] p-6">
           <View className="mb-4 flex-row items-center justify-between">
             <View className="flex-row items-center gap-2">
               <Sparkles size={20} color="#A78BFA" />
@@ -77,6 +88,7 @@ export function HowToPlayModal({ visible, onClose }: HowToPlayModalProps) {
             </Text>
           </Pressable>
         </View>
+        </ScrollView>
       </View>
     </Modal>
   );

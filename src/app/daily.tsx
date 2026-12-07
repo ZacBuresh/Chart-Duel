@@ -311,9 +311,10 @@ export default function DailyDuelScreen() {
   return (
     <SafeAreaView className="flex-1 bg-[#090D16]">
       <ScrollView
-        contentContainerClassName="flex-grow px-4 py-4"
+        className="flex-1"
+        contentContainerClassName="flex-grow px-4 pt-3 pb-10"
         showsVerticalScrollIndicator={false}>
-        <View className="flex-1 justify-between gap-4">
+        <View className="flex-1 justify-between gap-3">
           {/* Top Navigation & HUD */}
           <View className="z-30 gap-3">
             <View className="z-40 flex-row items-center justify-between gap-2">
@@ -606,7 +607,7 @@ export default function DailyDuelScreen() {
                     </Pressable>
                   </View>
 
-                  <Text className="text-center text-[11px] text-slate-500">
+                  <Text className="hidden text-center text-[11px] text-slate-500 sm:flex">
                     {t.daily.playShortcuts}
                   </Text>
                 </View>
@@ -702,7 +703,7 @@ export default function DailyDuelScreen() {
                     </Pressable>
                   </View>
 
-                  <Text className="text-center text-[11px] text-slate-500">
+                  <Text className="hidden text-center text-[11px] text-slate-500 sm:flex">
                     {t.daily.inspectShortcuts}
                   </Text>
                 </View>

@@ -150,7 +150,8 @@ export default function HomeScreen() {
   return (
     <SafeAreaView className="flex-1 bg-[#090D16]">
       <ScrollView
-        contentContainerClassName="flex-grow px-5 py-6"
+        className="flex-1"
+        contentContainerClassName="flex-grow px-5 pt-6 pb-10"
         showsVerticalScrollIndicator={false}>
         <View className="flex-1 justify-between gap-6">
           <View className="gap-5">

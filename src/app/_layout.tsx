@@ -14,7 +14,9 @@ initMonitoring();
 const webViewportStyle: ViewStyle | undefined =
   Platform.OS === 'web'
     ? ({
-        minHeight: '100vh',
+        height: '100%',
+        maxHeight: '100dvh',
+        overflow: 'hidden',
       } as unknown as ViewStyle)
     : undefined;
 
@@ -23,7 +25,11 @@ const webShellStyle: ViewStyle | undefined =
     ? ({
         maxWidth: 480,
         width: '100%',
-        minHeight: '100vh',
+        height: '100%',
+        maxHeight: '100dvh',
+        overflow: 'hidden',
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
         marginTop: 0,
         marginBottom: 0,
         marginLeft: 'auto',
