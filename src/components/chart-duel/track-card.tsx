@@ -92,9 +92,9 @@ export function TrackCard({
   };
 
   return (
-    <View className={`rounded-3xl border p-4 ${cardSurfaceClass}`}>
+    <View className={`rounded-3xl border p-3 sm:p-4 ${cardSurfaceClass}`}>
       {/* Card Label + Feedback Status */}
-      <View className="mb-3 flex-row items-center justify-between gap-2">
+      <View className="mb-2 flex-row items-center justify-between gap-2 sm:mb-3">
         <View className="flex-row items-center gap-2">
           <Text
             className={`text-[11px] font-extrabold uppercase tracking-widest ${
@@ -149,8 +149,8 @@ export function TrackCard({
       </View>
 
       {/* Album Art + Track Details */}
-      <View className="flex-row items-center gap-4">
-        <View className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-[#1E293B]">
+      <View className="flex-row items-center gap-3 sm:gap-4">
+        <View className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-[#1E293B] sm:h-20 sm:w-20">
           {!imageFailed && track.album_art_url ? (
             <Image
               source={{ uri: track.album_art_url }}
@@ -179,7 +179,7 @@ export function TrackCard({
           )}
 
           {/* Popularity Badge + Snippet Player Pill */}
-          <View className="mt-2.5 flex-row flex-wrap items-center gap-2">
+          <View className="mt-2 flex-row flex-wrap items-center gap-2 sm:mt-2.5">
             <View
               className={`flex-row items-center gap-1.5 rounded-full border px-3 py-1 ${badgeContainerClass}`}>
               {!showScore && <HelpCircle size={13} color="#FCD34D" />}
