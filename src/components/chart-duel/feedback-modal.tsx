@@ -26,6 +26,7 @@ import {
 } from 'lucide-react-native';
 
 import { useI18n } from '@/i18n';
+import { scalePx, useViewport } from '../../../hooks/useViewport';
 import {
   buildFeedbackMailtoUrl,
   getFeedbackEmail,
@@ -62,6 +63,7 @@ function FeedbackModalBody({
   screen = 'home',
 }: Omit<FeedbackModalProps, 'visible'>) {
   const { t } = useI18n();
+  const { isDesktop, width, scale } = useViewport();
   const [topic, setTopic] = useState<FeedbackTopic>(initialTopic);
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
@@ -150,6 +152,14 @@ function FeedbackModalBody({
     }
   };
 
+  const modalCardStyle = isDesktop
+    ? {
+        width: '100%' as const,
+        maxWidth: Math.min(width - 48, scalePx(640, scale, 520, 740)),
+        padding: scalePx(32, scale, 24, 40),
+      }
+    : undefined;
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -165,7 +175,13 @@ function FeedbackModalBody({
         }
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
-          <View className="w-full max-w-md rounded-3xl border border-[#1E293B] bg-[#111827] p-6">
+          <View
+            style={modalCardStyle}
+            className={
+              isDesktop
+                ? 'rounded-3xl border border-[#1E293B] bg-[#111827] shadow-2xl'
+                : 'w-full max-w-md rounded-3xl border border-[#1E293B] bg-[#111827] p-6'
+            }>
             {/* Header */}
             <View className="mb-4 flex-row items-center justify-between gap-3">
               <View className="flex-1 flex-row items-center gap-2.5">
@@ -275,13 +291,21 @@ function FeedbackModalBody({
                     multiline
                     maxLength={1500}
                     textAlignVertical="top"
+                    style={
+                      isDesktop
+                        ? {
+                            fontSize: scalePx(15, scale, 14, 17),
+                            minHeight: scalePx(132, scale, 116, 160),
+                          }
+                        : undefined
+                    }
                     className="min-h-[108px] rounded-2xl border border-[#1E293B] bg-[#090D16] px-3.5 py-3 text-sm text-white"
                   />
                 </View>
 
                 {/* Optional Contact Fields */}
-                <View className="gap-3">
-                  <View className="gap-1.5">
+                <View className={isDesktop ? 'flex-row gap-3.5' : 'gap-3'}>
+                  <View className={isDesktop ? 'flex-1 gap-1.5' : 'gap-1.5'}>
                     <Text className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">
                       {t.feedback.emailLabel}
                     </Text>
@@ -293,11 +317,12 @@ function FeedbackModalBody({
                       keyboardType="email-address"
                       autoCapitalize="none"
                       autoCorrect={false}
+                      style={isDesktop ? { fontSize: scalePx(15, scale, 14, 17) } : undefined}
                       className="rounded-2xl border border-[#1E293B] bg-[#090D16] px-3.5 py-3 text-sm text-white"
                     />
                   </View>
 
-                  <View className="gap-1.5">
+                  <View className={isDesktop ? 'flex-1 gap-1.5' : 'gap-1.5'}>
                     <Text className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400">
                       {t.feedback.nameLabel}
                     </Text>
@@ -307,6 +332,7 @@ function FeedbackModalBody({
                       placeholder={t.feedback.namePlaceholder}
                       placeholderTextColor="#64748B"
                       maxLength={80}
+                      style={isDesktop ? { fontSize: scalePx(15, scale, 14, 17) } : undefined}
                       className="rounded-2xl border border-[#1E293B] bg-[#090D16] px-3.5 py-3 text-sm text-white"
                     />
                   </View>

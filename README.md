@@ -12,9 +12,9 @@ Whether you're a lifelong crate digger, a Top-40 obsessive, or the friend who al
 
 - **Four Fresh Daily Arenas:** Take on a brand-new 10-matchup deck every day across **General** (*all-genre chart hits*), **Pop** (*chart-topping pop anthems*), **Rap** (*hip-hop & rap heavyweights*), and **Rock** (*iconic rock classics & anthems*). Everyone gets the exact same daily decks, so every score is a true apples-to-apples showdown.
 - **Instant 30-Second Audio Snippets:** Don't just read a song title—*hear it*. Challenger track previews play automatically as you duel, backed by crisp album artwork, release years, explicit badges, smooth volume controls, and direct links to listen to any full track.
-- **High-Stakes Speed & Combo Scoring:** Every millisecond counts. Lock in your call quickly for a bigger speed bonus and stack consecutive correct answers to ramp your combo multiplier from **1.0x up to 1.5x**—miss or time out and your multiplier drops to **0.5x**. Push for the coveted **10,000-point** ceiling and claim **S-Rank (Chart Oracle)** status.
-- **One Official Run. Endless Bragging Rights:** You get one official shot per category each day. Once you finish, copy your spoiler-free emoji scorecard and rank grade (**S-Rank Chart Oracle** down to **D-Rank Crate Digger**) in one tap, then inspect every matchup card, pick, answer, and reaction time whenever you want.
-- **Play Effortlessly Anywhere:** Designed with a sleek dark-mode arena that feels native on mobile browsers and flies on desktop with instant keyboard shortcuts (`↑` / `W` for Higher, `↓` / `S` for Lower, `←` / `→` to review cards). Switch seamlessly between **English**, **Español**, and **Français**, and send ideas or song reports straight to the creator from inside the app.
+- **High-Stakes Speed & Combo Scoring:** Every millisecond counts. Lock in your call quickly for a bigger speed bonus and stack consecutive correct answers to ramp your combo multiplier from **1.0x up to 1.2x**—miss or time out and your multiplier resets to **1.0x**. Card points are scaled to a true **10,000-point** ceiling, and only a flawless 10/10 run can claim **S-Rank (Chart Oracle)** status.
+- **One Official Run. Endless Bragging Rights:** You get one official shot per category each day. Once you finish, copy your spoiler-free emoji scorecard and rank grade (**S-Rank Chart Oracle** down to **F-Rank Off the Charts**) in one tap, then inspect every matchup card, pick, answer, and reaction time whenever you want.
+- **Play Effortlessly Anywhere:** Designed with a sleek dark-mode arena that feels native on mobile browsers (with standard document pull-to-refresh) and dynamically scales to fill desktop widescreen monitors with a side-by-side showdown layout, inline volume controls, and instant keyboard shortcuts (`↑` / `W` / `Z` for Higher, `↓` / `S` for Lower, `←` / `→` / `A` / `Q` / `D` to review cards). Switch seamlessly between **English**, **Español**, and **Français**, and send ideas or song reports straight to the creator from inside the app.
 
 ## Coming Soon to the Arena
 
@@ -31,13 +31,15 @@ This is an [Expo](https://expo.dev) universal web/mobile project built with Reac
 ### Core Framework & Navigation
 - **[Expo](https://expo.dev) (`~58.1`)** with React Compiler enabled and Metro web bundling (`static` output)
 - **[React](https://react.dev) (`19.3`)**, **[React Native](https://reactnative.dev) (`0.88.1`)**, and **[React Native Web](https://necolas.github.io/react-native-web/) (`0.21.4`)**
-- **[Expo Router](https://docs.expo.dev/router/introduction) (`~58.0`)** for file-based routing in `src/app/`, typed routes, and server API routes (`src/app/api/daily-duel+api.ts`)
+- **[Expo Router](https://docs.expo.dev/router/introduction) (`~58.0`)** for file-based routing in `src/app/`, typed routes, and server API routes (`daily-duel+api.ts`, `preview-refresh+api.ts`, and `monitoring+api.ts`)
 - **[TypeScript](https://www.typescriptlang.org/) (`~6.0`)** in `strict` mode
 
 ### Styling, UI & Media
 - **[NativeWind](https://www.nativewind.dev/) (`^4.2`)** & **[Tailwind CSS](https://tailwindcss.com/) (`^3.4`)** for utility-first cross-platform styling
 - **[`expo-image`](https://docs.expo.dev/versions/latest/sdk/image/)**, **[Lucide React Native](https://lucide.dev/)**, **`react-native-svg`**, **`@expo/ui`**, and **`expo-glass-effect`**
 - **[React Native Reanimated](https://docs.swmansion.com/react-native-reanimated/) (`4.7`)**, **`react-native-gesture-handler`**, **`react-native-safe-area-context`**, and **`react-native-screens`**
+- **Dynamic Desktop & Mobile Viewport Engine** (`hooks/useViewport.ts`) for proportional desktop aspect-ratio scaling while preserving the native mobile layout and browser pull-to-refresh
+- **Unified Scoring & Rank Engine** (`services/scoring.ts`) governing the 10-second speed curve, 1.0x–1.2x combo multiplier, 10,000-point ceiling, and S–F rank grades
 - **Custom HTML5 Web Audio Player** (`hooks/useAudioSnippet.ts`) with a 36 dB perceptual logarithmic volume curve
 - **Built-in Internationalization (`src/i18n/`)** supporting English (`en`), Spanish (`es`), and French (`fr`), plus browser `localStorage` persistence for daily progress, streaks, audio settings, and language preferences
 
@@ -52,6 +54,7 @@ This is an [Expo](https://expo.dev) universal web/mobile project built with Reac
 ### Observability, Tooling & Deployment
 - **[Sentry](https://sentry.io/) (`@sentry/react-native`)** for crash reporting & fallback UI, distributed tracing, structured logs, gameplay/retention metrics, Session Replay, in-app user feedback, and automated web source-map uploads (`scripts/build-web.mjs`)
 - **[Vercel](https://vercel.com/)** for static web builds and SPA routing (`vercel.json`)
+- **GitHub Actions Automated Versioning & Releases** (`.github/workflows/develop-version.yml`, `.github/workflows/release.yml`, and `scripts/release-version.mjs`) for automatic patch bumps on `develop` and minor version bumps + GitHub Releases on `main`
 - **[ESLint](https://eslint.org/) (`^9.0`)** with `eslint-config-expo` and **Babel** (`babel-preset-expo` + NativeWind)
 
 ---

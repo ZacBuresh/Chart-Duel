@@ -11,6 +11,7 @@ import {
 } from 'lucide-react-native';
 
 import { useI18n } from '@/i18n';
+import { getRankGrade, MAX_COMBO, MAX_SCORE, MIN_COMBO } from '../../../services/scoring';
 import type { DuelOutcome } from '../../../services/storage';
 import type { Matchup } from '../../../services/supabase';
 
@@ -21,14 +22,6 @@ interface ResultsViewProps {
   comboMultiplier: number;
   results: DuelOutcome[];
   matchups: Matchup[];
-}
-
-function getRankGrade(score: number): 'S' | 'A' | 'B' | 'C' | 'D' {
-  if (score >= 9000) return 'S';
-  if (score >= 8000) return 'A';
-  if (score >= 6500) return 'B';
-  if (score >= 5000) return 'C';
-  return 'D';
 }
 
 export function ResultsView({
@@ -45,7 +38,7 @@ export function ResultsView({
   const total = matchups.length;
   const correctCount = results.filter((outcome) => outcome === 'correct').length;
   const accuracy = total > 0 ? Math.round((correctCount / total) * 100) : 0;
-  const rank = t.results.ranks[getRankGrade(score)].shortTitle;
+  const rank = t.results.ranks[getRankGrade(score, correctCount, total)].shortTitle;
 
   const handleShare = async () => {
     const squares = results
@@ -91,7 +84,7 @@ export function ResultsView({
             {t.results.scoreLabel}
           </Text>
           <Text className="mt-1 text-xl font-black text-white">{formatNumber(score)}</Text>
-          <Text className="text-[11px] text-slate-500">/ {formatNumber(10000)}</Text>
+          <Text className="text-[11px] text-slate-500">/ {formatNumber(MAX_SCORE)}</Text>
         </View>
 
         <View className="flex-1 items-center rounded-2xl border border-[#1E293B] bg-[#090D16] p-3">
@@ -115,7 +108,7 @@ export function ResultsView({
             {formatCombo(comboMultiplier)}
           </Text>
           <Text className="text-[11px] text-slate-500">
-            {formatCombo(0.5)}–{formatCombo(1.5)}
+            {formatCombo(MIN_COMBO)}–{formatCombo(MAX_COMBO)}
           </Text>
         </View>
       </View>

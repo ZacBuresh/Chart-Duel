@@ -3,6 +3,8 @@
 // Avoids importing `@sentry/react-native` (which pulls React Native runtime code)
 // while preserving distributed trace linkage via incoming `sentry-trace` headers.
 
+import appConfig from '../app.json';
+
 interface ParsedDsn {
   envelopeUrl: string;
   publicKey: string;
@@ -98,7 +100,8 @@ export async function captureServerException(
     process.env.VERCEL_ENV?.trim() ||
     process.env.NODE_ENV ||
     'production';
-  const release = process.env.EXPO_PUBLIC_SENTRY_RELEASE?.trim() || 'chart-duel@1.0.0';
+  const appVersion = appConfig.expo?.version ?? '1.0.0';
+  const release = process.env.EXPO_PUBLIC_SENTRY_RELEASE?.trim() || `chart-duel@${appVersion}`;
 
   const eventPayload = {
     event_id: eventId,

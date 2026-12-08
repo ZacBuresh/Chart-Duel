@@ -25,7 +25,9 @@ import {
 } from 'lucide-react-native';
 
 import { useI18n } from '@/i18n';
+import { scalePx, useViewport } from '../hooks/useViewport';
 import { trackFeatureUsed } from '../services/monitoring';
+import { getRankGrade, type RankGrade } from '../services/scoring';
 import type { DuelGuess, DuelOutcome } from '../services/storage';
 import {
   DUEL_CATEGORIES,
@@ -33,7 +35,7 @@ import {
   type Matchup,
 } from '../services/supabase';
 
-export type RankGrade = 'S' | 'A' | 'B' | 'C' | 'D';
+export { getRankGrade, type RankGrade };
 
 interface RankStyle {
   grade: RankGrade;
@@ -44,16 +46,8 @@ interface RankStyle {
   pillTextClass: string;
 }
 
-export function getRankGrade(score: number): RankGrade {
-  if (score >= 9000) return 'S';
-  if (score >= 8000) return 'A';
-  if (score >= 6500) return 'B';
-  if (score >= 5000) return 'C';
-  return 'D';
-}
-
-function getRankStyle(score: number): RankStyle {
-  const grade = getRankGrade(score);
+function getRankStyle(score: number, correctCount: number, totalCards: number): RankStyle {
+  const grade = getRankGrade(score, correctCount, totalCards);
 
   switch (grade) {
     case 'S':
@@ -95,10 +89,19 @@ function getRankStyle(score: number): RankStyle {
     case 'D':
       return {
         grade,
-        badgeClass: 'border-rose-400/60 bg-rose-500/20',
-        ringClass: 'border-rose-300/50 bg-rose-400/15',
-        letterClass: 'text-rose-300',
-        pillClass: 'border-rose-400/40 bg-rose-500/20',
+        badgeClass: 'border-orange-400/60 bg-orange-500/20',
+        ringClass: 'border-orange-300/50 bg-orange-400/15',
+        letterClass: 'text-orange-300',
+        pillClass: 'border-orange-400/40 bg-orange-500/20',
+        pillTextClass: 'text-orange-200',
+      };
+    case 'F':
+      return {
+        grade,
+        badgeClass: 'border-rose-500/60 bg-rose-500/20',
+        ringClass: 'border-rose-400/50 bg-rose-500/15',
+        letterClass: 'text-rose-400',
+        pillClass: 'border-rose-500/40 bg-rose-500/20',
         pillTextClass: 'text-rose-200',
       };
   }
@@ -144,6 +147,7 @@ export function ResultsModal({
   onOpenFeedback,
 }: ResultsModalProps) {
   const { t, formatNumber, formatSeconds, formatIsoDate } = useI18n();
+  const { isDesktop, width, scale } = useViewport();
   const [toastStatus, setToastStatus] = useState<'copied' | 'failed' | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -178,11 +182,12 @@ export function ResultsModal({
   }));
 
   const categoryLabel = t.categories[category].label;
-  const rankStyle = getRankStyle(score);
-  const rankCopy = t.results.ranks[rankStyle.grade];
   const emojiList = results.map(outcomeToEmoji);
   const emojiRow = emojiList.join('');
   const correctCount = results.filter((outcome) => outcome === 'correct').length;
+  const totalCards = matchups.length || results.length || 10;
+  const rankStyle = getRankStyle(score, correctCount, totalCards);
+  const rankCopy = t.results.ranks[rankStyle.grade];
 
   const formatGuessLabel = (guess: DuelGuess | undefined, outcome: DuelOutcome): string => {
     if (guess === 'UP') return t.results.pickedHigher;
@@ -227,6 +232,434 @@ export function ResultsModal({
       setToastStatus(null);
     }, 2500);
   };
+
+  if (isDesktop) {
+    const modalMaxWidth = Math.min(width - 48, scalePx(1120, scale, 820, 1280));
+    const badgeOuterSize = scalePx(116, scale, 96, 140);
+    const badgeInnerSize = scalePx(92, scale, 76, 112);
+    const emojiTileSize = scalePx(34, scale, 28, 40);
+
+    return (
+      <Modal visible={visible} transparent animationType="fade" onRequestClose={onHome}>
+        <View className="flex-1 items-center justify-center bg-black/80 px-6 py-6">
+          <View
+            style={{
+              width: '100%',
+              maxWidth: modalMaxWidth,
+              maxHeight: '92%',
+            }}
+            className="flex-row overflow-hidden rounded-3xl border border-[#1E293B] bg-[#090D16] shadow-2xl">
+            {/* Left Column: Rank, Score, Timeline, Actions, Category Switcher */}
+            <View style={{ flex: 0.92, minHeight: 0 }}>
+              <ScrollView
+                className="flex-1"
+                contentContainerStyle={{
+                  padding: scalePx(28, scale, 20, 36),
+                  gap: scalePx(16, scale, 12, 20),
+                }}
+                showsVerticalScrollIndicator={false}>
+              {/* Header */}
+              <View className="items-center gap-1.5">
+                <Text
+                  style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                  className="font-extrabold uppercase tracking-widest text-emerald-400">
+                  {t.results.headerComplete(formatIsoDate(playDate))}
+                </Text>
+                <Text
+                  style={{ fontSize: scalePx(17, scale, 15, 20) }}
+                  className="text-center font-extrabold text-white">
+                  {t.results.categoryLabel(categoryLabel)}
+                </Text>
+                <View className="flex-row items-center gap-1.5 rounded-full border border-slate-700 bg-[#111827] px-3.5 py-1">
+                  <Lock size={scalePx(12, scale, 11, 14)} color="#94A3B8" />
+                  <Text
+                    style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                    className="font-bold uppercase tracking-wider text-slate-300">
+                    {t.results.lockNotice}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Animated Rank Badge */}
+              <View className="items-center py-1">
+                <Animated.View
+                  style={[
+                    animatedBadgeStyle,
+                    { height: badgeOuterSize, width: badgeOuterSize },
+                  ]}
+                  className={`items-center justify-center rounded-full border-2 shadow-lg ${rankStyle.badgeClass}`}>
+                  <View
+                    style={{ height: badgeInnerSize, width: badgeInnerSize }}
+                    className={`items-center justify-center rounded-full border ${rankStyle.ringClass}`}>
+                    <Text
+                      style={{
+                        fontSize: scalePx(52, scale, 42, 64),
+                        lineHeight: scalePx(56, scale, 46, 68),
+                      }}
+                      className={`font-black ${rankStyle.letterClass}`}>
+                      {rankStyle.grade}
+                    </Text>
+                  </View>
+                </Animated.View>
+
+                <View
+                  className={`mt-3 rounded-full border px-4 py-1 ${rankStyle.pillClass}`}>
+                  <Text
+                    style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                    className={`font-black uppercase tracking-widest ${rankStyle.pillTextClass}`}>
+                    {rankCopy.label}
+                  </Text>
+                </View>
+                <Text
+                  style={{ fontSize: scalePx(14, scale, 12, 16) }}
+                  className="mt-1.5 text-center font-medium text-slate-400">
+                  {rankCopy.tagline}
+                </Text>
+              </View>
+
+              {/* Final Score & Average Speed */}
+              <View className="flex-row gap-3">
+                <View
+                  style={{ padding: scalePx(16, scale, 12, 20) }}
+                  className="flex-1 items-center rounded-2xl border border-[#1E293B] bg-[#111827]">
+                  <View className="flex-row items-center gap-1.5">
+                    <Trophy size={scalePx(16, scale, 14, 18)} color="#4ADE80" />
+                    <Text
+                      style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                      className="font-bold uppercase tracking-wider text-slate-400">
+                      {t.results.finalScoreLabel}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: scalePx(28, scale, 23, 34),
+                      fontVariant: ['tabular-nums'],
+                    }}
+                    className="mt-1 font-black text-white">
+                    {formatNumber(score)}
+                  </Text>
+                  <Text
+                    style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                    className="text-slate-500">
+                    {t.results.correctCount(correctCount, results.length || 10)}
+                  </Text>
+                </View>
+
+                <View
+                  style={{ padding: scalePx(16, scale, 12, 20) }}
+                  className="flex-1 items-center rounded-2xl border border-[#1E293B] bg-[#111827]">
+                  <View className="flex-row items-center gap-1.5">
+                    <Clock size={scalePx(16, scale, 14, 18)} color="#38BDF8" />
+                    <Text
+                      style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                      className="font-bold uppercase tracking-wider text-slate-400">
+                      {t.results.avgSpeedLabel}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: scalePx(28, scale, 23, 34),
+                      fontVariant: ['tabular-nums'],
+                    }}
+                    className="mt-1 font-black text-sky-300">
+                    {avgSpeedDisplay}
+                  </Text>
+                  <Text
+                    style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                    className="text-slate-500">
+                    {t.results.perCardLabel}
+                  </Text>
+                </View>
+              </View>
+
+              {/* 10-Emoji Timeline Row */}
+              <View
+                style={{ padding: scalePx(14, scale, 12, 18) }}
+                className="rounded-2xl border border-[#1E293B] bg-[#111827]">
+                <Text
+                  style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                  className="mb-2.5 text-center font-bold uppercase tracking-widest text-slate-400">
+                  {t.results.timelineTitle}
+                </Text>
+                <View className="flex-row flex-wrap items-center justify-center gap-1.5">
+                  {emojiList.map((emoji, index) => (
+                    <Pressable
+                      key={index}
+                      accessibilityRole="button"
+                      accessibilityLabel={t.results.inspectCardA11y(index + 1)}
+                      onPress={() => onInspectCard(index)}
+                      style={{ height: emojiTileSize, width: emojiTileSize }}
+                      className="items-center justify-center rounded-lg border border-[#1E293B] bg-[#090D16] hover:border-slate-500 active:scale-95">
+                      <Text style={{ fontSize: scalePx(17, scale, 15, 20) }}>{emoji}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+
+              {/* Toast */}
+              {toastStatus === 'copied' && (
+                <View className="flex-row items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3.5 py-2.5">
+                  <Check size={16} color="#34D399" />
+                  <Text
+                    style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                    className="font-extrabold text-emerald-200">
+                    {t.results.copiedToast}
+                  </Text>
+                </View>
+              )}
+              {toastStatus === 'failed' && (
+                <View className="flex-row items-center justify-center gap-2 rounded-xl border border-rose-400/40 bg-rose-500/20 px-3.5 py-2.5">
+                  <AlertCircle size={16} color="#FB7185" />
+                  <Text
+                    style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                    className="font-extrabold text-rose-200">
+                    {t.results.clipboardFailedToast}
+                  </Text>
+                </View>
+              )}
+
+              {/* Primary Share + Inspect / Home Actions */}
+              <View className="gap-2.5">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.results.shareResultsA11y}
+                  onPress={handleShare}
+                  style={{ paddingVertical: scalePx(16, scale, 13, 20) }}
+                  className="items-center justify-center rounded-2xl border-b-4 border-emerald-700 bg-[#22C55E] hover:bg-[#16A34A] active:translate-y-0.5">
+                  <Text
+                    style={{ fontSize: scalePx(17, scale, 15, 20) }}
+                    className="font-black tracking-wide text-[#052E16]">
+                    {t.results.shareResultsButton}
+                  </Text>
+                </Pressable>
+
+                <View className="flex-row gap-2.5">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t.results.inspectCardsButton}
+                    onPress={() => onInspectCard(0)}
+                    style={{ paddingVertical: scalePx(13, scale, 11, 16) }}
+                    className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-sky-400/35 bg-sky-500/15 hover:bg-sky-500/25">
+                    <Eye size={scalePx(16, scale, 15, 19)} color="#7DD3FC" />
+                    <Text
+                      style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                      className="font-extrabold uppercase tracking-wider text-sky-200">
+                      {t.results.inspectCardsButton}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t.results.homeButton}
+                    onPress={onHome}
+                    style={{ paddingVertical: scalePx(13, scale, 11, 16) }}
+                    className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-[#1E293B] bg-[#111827] hover:bg-[#1E293B]">
+                    <Home size={scalePx(16, scale, 15, 19)} color="#E2E8F0" />
+                    <Text
+                      style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                      className="font-extrabold uppercase tracking-wider text-slate-200">
+                      {t.results.homeButton}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* Switch Daily Category */}
+              <View
+                style={{ padding: scalePx(14, scale, 12, 18) }}
+                className="rounded-2xl border border-[#1E293B] bg-[#111827]">
+                <Text
+                  style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                  className="mb-2.5 text-center font-bold uppercase tracking-widest text-slate-400">
+                  {t.results.switchCategoryTitle}
+                </Text>
+                <View className="flex-row gap-2">
+                  {DUEL_CATEGORIES.map((cat) => {
+                    const isCurrent = cat.id === category;
+                    const isDone = Boolean(completedCategories[cat.id]);
+                    const catLabel = t.categories[cat.id].label;
+                    return (
+                      <Pressable
+                        key={cat.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={t.results.switchCategoryA11y(catLabel)}
+                        disabled={isCurrent}
+                        onPress={() => onSelectCategory(cat.id)}
+                        style={{ paddingVertical: scalePx(10, scale, 8, 12) }}
+                        className={`flex-1 flex-row items-center justify-center gap-1 rounded-xl border ${
+                          isCurrent
+                            ? 'border-emerald-400/60 bg-emerald-500/20'
+                            : 'border-[#1E293B] bg-[#090D16] hover:border-slate-500'
+                        }`}>
+                        {isDone && (
+                          <CheckCircle2 size={scalePx(13, scale, 11, 15)} color="#4ADE80" />
+                        )}
+                        <Text
+                          style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                          className={`font-extrabold ${
+                            isCurrent ? 'text-emerald-200' : 'text-slate-300'
+                          }`}>
+                          {catLabel}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              </ScrollView>
+            </View>
+
+            {/* Right Column: Round-by-Round Breakdown + Teaser & Feedback */}
+            <View
+              style={{ flex: 1, minHeight: 0 }}
+              className="border-l border-[#1E293B] bg-[#0B101D]">
+              <ScrollView
+                className="flex-1"
+                contentContainerStyle={{
+                  padding: scalePx(28, scale, 20, 36),
+                  gap: scalePx(14, scale, 10, 18),
+                }}
+                showsVerticalScrollIndicator={false}>
+                {matchups.length > 0 && (
+                  <View style={{ gap: scalePx(10, scale, 8, 12) }}>
+                    <View className="flex-row items-center justify-between">
+                      <Text
+                        style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                        className="font-extrabold uppercase tracking-widest text-slate-300">
+                        {t.results.roundBreakdownTitle}
+                      </Text>
+                      <Text
+                        style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                        className="font-medium text-slate-400">
+                        {t.results.tapRowToInspect}
+                      </Text>
+                    </View>
+
+                    {matchups.map((matchup, idx) => {
+                      const outcome = results[idx] ?? 'wrong';
+                      const guess = guesses[idx];
+                      const pts = pointsByCard[idx];
+                      const timeMs = answerTimesMs[idx];
+                      const isTie = matchup.track_a.popularity === matchup.track_b.popularity;
+                      const answerLabel = isTie
+                        ? t.results.answerTieShort
+                        : matchup.correct_direction === 'UP'
+                          ? t.results.answerHigherShort
+                          : t.results.answerLowerShort;
+
+                      return (
+                        <Pressable
+                          key={matchup.card_index}
+                          accessibilityRole="button"
+                          accessibilityLabel={t.results.inspectRoundA11y(
+                            idx + 1,
+                            matchup.track_a.title,
+                            matchup.track_b.title
+                          )}
+                          onPress={() => onInspectCard(idx)}
+                          style={{
+                            paddingHorizontal: scalePx(16, scale, 14, 20),
+                            paddingVertical: scalePx(12, scale, 10, 15),
+                          }}
+                          className="flex-row items-center justify-between gap-3 rounded-2xl border border-[#1E293B] bg-[#111827] hover:border-slate-500 active:scale-[0.99]">
+                          <View className="min-w-0 flex-1 flex-row items-center gap-3">
+                            <View className="items-center justify-center">
+                              {outcome === 'correct' ? (
+                                <CheckCircle2 size={scalePx(20, scale, 18, 24)} color="#34D399" />
+                              ) : outcome === 'timeout' ? (
+                                <Clock size={scalePx(20, scale, 18, 24)} color="#FB923C" />
+                              ) : (
+                                <XCircle size={scalePx(20, scale, 18, 24)} color="#FB7185" />
+                              )}
+                            </View>
+
+                            <View className="min-w-0 flex-1">
+                              <Text
+                                style={{ fontSize: scalePx(14, scale, 13, 16) }}
+                                className="font-bold text-white"
+                                numberOfLines={1}>
+                                #{idx + 1} {matchup.track_a.title} ({matchup.track_a.popularity}){' '}
+                                {t.results.vsSeparator} {matchup.track_b.title} (
+                                {matchup.track_b.popularity})
+                              </Text>
+                              <Text
+                                style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                                className="mt-0.5 text-slate-400"
+                                numberOfLines={1}>
+                                {formatGuessLabel(guess, outcome)} • {t.results.answerPrefixShort}{' '}
+                                {answerLabel}
+                                {typeof timeMs === 'number' ? ` • ${formatSeconds(timeMs)}` : ''}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <View className="flex-row items-center gap-2">
+                            <Text
+                              style={{
+                                fontSize: scalePx(14, scale, 13, 16),
+                                fontVariant: ['tabular-nums'],
+                              }}
+                              className={`font-extrabold ${
+                                outcome === 'correct' ? 'text-emerald-300' : 'text-rose-300'
+                              }`}>
+                              {outcome === 'correct'
+                                ? typeof pts === 'number'
+                                  ? `+${formatNumber(pts)}`
+                                  : t.results.hitLabel
+                                : '0'}
+                            </Text>
+                            <ChevronRight size={16} color="#64748B" />
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+
+                {/* Mobile App Teaser + Feedback */}
+                <View
+                  style={{ padding: scalePx(16, scale, 14, 20) }}
+                  className="rounded-2xl border border-violet-500/30 bg-violet-950/25">
+                  <View className="mb-1.5 flex-row items-center gap-2">
+                    <Sparkles size={scalePx(16, scale, 14, 18)} color="#A78BFA" />
+                    <Text
+                      style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                      className="font-extrabold uppercase tracking-widest text-violet-300">
+                      {t.results.mobileTeaserTitle}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: scalePx(13, scale, 12, 15),
+                      lineHeight: scalePx(20, scale, 18, 23),
+                    }}
+                    className="text-slate-300">
+                    {t.results.mobileTeaserBody}
+                  </Text>
+                </View>
+
+                {onOpenFeedback ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t.results.reportFeedbackButton}
+                    onPress={onOpenFeedback}
+                    style={{ paddingVertical: scalePx(13, scale, 11, 16) }}
+                    className="flex-row items-center justify-center gap-2 rounded-2xl border border-[#1E293B] bg-[#111827] hover:border-emerald-500/40 hover:bg-[#162033]">
+                    <MessageSquare size={scalePx(16, scale, 14, 18)} color="#4ADE80" />
+                    <Text
+                      style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                      className="font-extrabold text-slate-200">
+                      {t.results.reportFeedbackButton}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </ScrollView>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onHome}>

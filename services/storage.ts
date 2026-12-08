@@ -1,3 +1,4 @@
+import { clampCombo, MAX_SCORE } from './scoring';
 import {
   DEFAULT_CATEGORY,
   DUEL_CATEGORIES,
@@ -56,7 +57,10 @@ const AUDIO_PREFS_KEY = 'chart_duel_audio_prefs';
 const LANGUAGE_PREF_KEY = 'chart_duel_language';
 const RETENTION_PROFILE_KEY = 'chart_duel_retention';
 const ANON_USER_ID_KEY = 'chart_duel_anon_id';
+const FIRST_DUEL_HELP_SEEN_KEY = 'chart_duel_first_duel_help_seen';
 export const DEFAULT_AUDIO_VOLUME = 0.5;
+
+let firstDuelHelpSeenMemory = false;
 
 function getBrowserLocalStorage(): Storage | null {
   if (typeof window === 'undefined') return null;
@@ -169,8 +173,8 @@ export function loadDailyDuelState(
     playDate: parsed.playDate,
     category: parseDuelCategory(parsed.category ?? category),
     currentCardIndex: parsed.currentCardIndex,
-    score: Math.min(10000, parsed.score),
-    comboMultiplier: Math.max(0.5, Math.min(1.5, parsed.comboMultiplier)),
+    score: Math.min(MAX_SCORE, parsed.score),
+    comboMultiplier: clampCombo(parsed.comboMultiplier),
     results: parsed.results,
     guesses,
     pointsByCard,
@@ -192,6 +196,9 @@ export function loadAllDailyDuelStates(
 
 export function saveDailyDuelState(state: PersistedDailyDuelState): void {
   setStorageItem(getDailyDuelStorageKey(state.playDate, state.category), state);
+  if (state.completed || state.results.length > 0) {
+    markFirstDuelHelpSeen();
+  }
 }
 
 export function clearDailyDuelState(
@@ -206,6 +213,30 @@ export function clearAllDailyDuelStates(playDate: string): void {
     removeStorageItem(getDailyDuelStorageKey(playDate, meta.id));
   }
   removeStorageItem(getLegacyDailyDuelStorageKey(playDate));
+}
+
+export function resetDailyPlaysAndOnboarding(): void {
+  firstDuelHelpSeenMemory = false;
+  removeStorageItem(FIRST_DUEL_HELP_SEEN_KEY);
+  removeStorageItem(RETENTION_PROFILE_KEY);
+
+  const storage = getBrowserLocalStorage();
+  if (!storage) return;
+
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key && key.startsWith(DAILY_DUEL_KEY_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      storage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
 }
 
 export function loadAudioPreferences(): AudioPreferences {
@@ -242,6 +273,56 @@ export function loadLanguagePreference(): AppLanguage | null {
 
 export function saveLanguagePreference(language: AppLanguage): void {
   setStorageItem(LANGUAGE_PREF_KEY, language);
+}
+
+export function hasSeenFirstDuelHelp(): boolean {
+  if (firstDuelHelpSeenMemory) return true;
+  return getStorageItem<boolean>(FIRST_DUEL_HELP_SEEN_KEY) === true;
+}
+
+export function markFirstDuelHelpSeen(): void {
+  firstDuelHelpSeenMemory = true;
+  setStorageItem(FIRST_DUEL_HELP_SEEN_KEY, true);
+}
+
+export function hasPlayedAnyDailyDuel(): boolean {
+  const retention = loadRetentionProfile();
+  if (retention && (retention.lastPlayDate !== null || retention.playStreakDays > 0)) {
+    return true;
+  }
+
+  const storage = getBrowserLocalStorage();
+  if (!storage) return false;
+
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key || !key.startsWith(DAILY_DUEL_KEY_PREFIX)) continue;
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as Partial<PersistedDailyDuelState> | null;
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          (parsed.completed === true ||
+            (Array.isArray(parsed.results) && parsed.results.length > 0))
+        ) {
+          return true;
+        }
+      } catch {
+        // Ignore malformed entry and continue scanning
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+
+  return false;
+}
+
+export function shouldShowFirstDuelHelp(): boolean {
+  return !hasSeenFirstDuelHelp() && !hasPlayedAnyDailyDuel();
 }
 
 /**

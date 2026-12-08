@@ -1,26 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
-  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
   Lock,
   RefreshCw,
   Trophy,
-  X,
   Zap,
 } from 'lucide-react-native';
 
 import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
+import { HowToPlayModal } from '@/components/chart-duel/how-to-play-modal';
 import { TrackCard } from '@/components/chart-duel/track-card';
 import { VolumeControl } from '@/components/chart-duel/volume-control';
+import { VsBoltBadge } from '@/components/chart-duel/vs-bolt-badge';
 import { useI18n } from '@/i18n';
 import { ResultsModal } from '../../components/ResultsModal';
 import { useAudioSnippet } from '../../hooks/useAudioSnippet';
+import { scalePx, useViewport } from '../../hooks/useViewport';
 import {
   CARD_DURATION_MS,
   DANGER_TIME_MS,
@@ -28,7 +29,11 @@ import {
   type DuelGuess,
 } from '../../hooks/useDailyDuel';
 import { trackFeatureUsed } from '../../services/monitoring';
-import { loadAllDailyDuelStates } from '../../services/storage';
+import {
+  loadAllDailyDuelStates,
+  markFirstDuelHelpSeen,
+  shouldShowFirstDuelHelp,
+} from '../../services/storage';
 import {
   DUEL_CATEGORIES,
   getLocalIsoDate,
@@ -44,7 +49,8 @@ const CATEGORY_DOT_CLASS: Record<DuelCategory, string> = {
 };
 
 export default function DailyDuelScreen() {
-  const { t, formatNumber, formatSeconds, formatCombo } = useI18n();
+  const { language, t, formatNumber, formatSeconds, formatCombo } = useI18n();
+  const { isDesktop, scale, stageMaxWidth, duelCardWidth, height: viewportHeight } = useViewport();
   const { category: rawCategory } = useLocalSearchParams<{ category?: string | string[] }>();
   const category = parseDuelCategory(rawCategory);
   const categoryLabel = t.categories[category].label;
@@ -91,14 +97,63 @@ export default function DailyDuelScreen() {
     index: number;
   }>({ category, active: false, index: 0 });
   const [showFeedback, setShowFeedback] = useState(false);
+  const [firstDuelHelpState, setFirstDuelHelpState] = useState<
+    'unchecked' | 'open' | 'dismissed'
+  >('unchecked');
+  const trackedFirstDuelHelpRef = useRef(false);
 
+  const showFirstDuelHelp = firstDuelHelpState === 'open';
   const isCompleted = isHydrated && status === 'completed';
   const isInspectingCards = inspectState.category === category && inspectState.active;
   const inspectIndex = inspectState.category === category ? inspectState.index : 0;
   const showResultsModal = isCompleted && !isInspectingCards;
 
-  // Start or resume an unfinished daily duel automatically once hydration completes
+  // Check once on client mount whether to show the one-time How to Play guide
+  // before the user's very first Daily Duel ever begins.
   useEffect(() => {
+    if (firstDuelHelpState !== 'unchecked') return;
+    let cancelled = false;
+    const shouldShow = shouldShowFirstDuelHelp();
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setFirstDuelHelpState(shouldShow ? 'open' : 'dismissed');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [firstDuelHelpState]);
+
+  // Persist the one-time flag as soon as the first-duel guide opens so it only
+  // ever appears once, even if the user leaves before dismissing it.
+  useEffect(() => {
+    if (firstDuelHelpState !== 'open') return;
+    markFirstDuelHelpSeen();
+    if (!trackedFirstDuelHelpRef.current) {
+      trackedFirstDuelHelpRef.current = true;
+      trackFeatureUsed('how_to_play_open', {
+        trigger: 'first_daily_duel',
+        category,
+      });
+    }
+  }, [category, firstDuelHelpState]);
+
+  // Start or resume an unfinished daily duel automatically once hydration completes
+  // and any first-duel onboarding guide has been resolved.
+  useEffect(() => {
+    if (
+      firstDuelHelpState === 'dismissed' &&
+      isHydrated &&
+      status === 'idle' &&
+      matchups.length > 0 &&
+      !loadError
+    ) {
+      startDuel();
+    }
+  }, [firstDuelHelpState, isHydrated, loadError, matchups.length, startDuel, status]);
+
+  const handleCloseFirstDuelHelp = useCallback(() => {
+    markFirstDuelHelpSeen();
+    setFirstDuelHelpState('dismissed');
     if (isHydrated && status === 'idle' && matchups.length > 0 && !loadError) {
       startDuel();
     }
@@ -185,7 +240,7 @@ export default function DailyDuelScreen() {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (showFeedback) return;
+      if (showFeedback || showFirstDuelHelp) return;
 
       if (isHydrated && status === 'playing') {
         if (
@@ -244,6 +299,7 @@ export default function DailyDuelScreen() {
     isInspectingCards,
     matchups.length,
     showFeedback,
+    showFirstDuelHelp,
     status,
     submitGuess,
   ]);
@@ -299,24 +355,657 @@ export default function DailyDuelScreen() {
 
   const activePlayDate = clash?.play_date ?? getLocalIsoDate();
 
-  const completedCategories = (() => {
-    const allStates = loadAllDailyDuelStates(activePlayDate);
+  const completedCategories = useMemo(() => {
     const map = {} as Record<DuelCategory, boolean>;
+    if (!isCompleted) {
+      for (const cat of DUEL_CATEGORIES) {
+        map[cat.id] = false;
+      }
+      return map;
+    }
+    const allStates = loadAllDailyDuelStates(activePlayDate);
     for (const cat of DUEL_CATEGORIES) {
-      map[cat.id] = cat.id === category ? isCompleted : Boolean(allStates[cat.id]?.completed);
+      map[cat.id] = cat.id === category ? true : Boolean(allStates[cat.id]?.completed);
     }
     return map;
-  })();
+  }, [activePlayDate, category, isCompleted]);
 
-  return (
-    <SafeAreaView className="flex-1 bg-[#090D16]">
-      <ScrollView
-        className="flex-1"
-        contentContainerClassName="flex-grow px-4 pt-3 pb-12"
-        showsVerticalScrollIndicator={false}>
-        <View className="flex-1 justify-between gap-3">
+  const modals = (
+    <>
+      {isCompleted && (
+        <ResultsModal
+          visible={showResultsModal && !showFeedback}
+          category={category}
+          completedCategories={completedCategories}
+          playDate={activePlayDate}
+          score={score}
+          matchups={matchups}
+          results={results}
+          guesses={guesses}
+          pointsByCard={pointsByCard}
+          answerTimesMs={answerTimesMs}
+          onInspectCard={handleInspectCard}
+          onSelectCategory={handleSelectCategory}
+          onHome={() => {
+            stopAudio();
+            router.replace('/');
+          }}
+          onOpenFeedback={() => {
+            trackFeatureUsed('feedback_open', { screen: 'results', category });
+            setShowFeedback(true);
+          }}
+        />
+      )}
+
+      <HowToPlayModal visible={showFirstDuelHelp} onClose={handleCloseFirstDuelHelp} />
+
+      <FeedbackModal
+        visible={showFeedback}
+        onClose={() => setShowFeedback(false)}
+        initialTopic="song"
+        screen="results"
+      />
+    </>
+  );
+
+  if (isDesktop) {
+    const hudHeight = scalePx(44, scale, 40, 52);
+    const vsSize = scalePx(106, scale, 86, 132);
+    const seamWidth = scalePx(20, scale, 14, 28);
+    const seamClearance = Math.round((vsSize - seamWidth) / 2) + scalePx(18, scale, 14, 24);
+    const desktopTrackLayout = {
+      scale,
+      cardWidth: duelCardWidth,
+      seamClearance,
+    };
+    const arenaMaxHeight = Math.max(
+      340,
+      Math.min(scalePx(540, scale, 400, 660), viewportHeight - scalePx(255, scale, 225, 310))
+    );
+    const actionDeckMaxWidth = Math.min(stageMaxWidth, scalePx(860, scale, 640, 1040));
+
+    return (
+      <SafeAreaView className="flex-1 bg-transparent">
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingHorizontal: scalePx(24, scale, 18, 44),
+            paddingVertical: scalePx(18, scale, 14, 28),
+          }}
+          showsVerticalScrollIndicator={false}>
+          <View
+            style={{
+              width: '100%',
+              maxWidth: stageMaxWidth,
+              alignSelf: 'center',
+              flex: 1,
+              gap: scalePx(18, scale, 12, 24),
+            }}>
+            {/* Desktop Top Navigation & HUD */}
+            <View className="z-30" style={{ gap: scalePx(12, scale, 10, 16) }}>
+              <View className="z-40 flex-row items-center justify-between gap-3">
+                <View className="flex-row items-center gap-2.5">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t.daily.backToHomeA11y}
+                    onPress={() => {
+                      stopAudio();
+                      if (router.canGoBack()) {
+                        router.back();
+                      } else {
+                        router.replace('/');
+                      }
+                    }}
+                    style={{ height: hudHeight, width: hudHeight }}
+                    className="items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:border-slate-600 hover:bg-[#1E293B]">
+                    <ArrowLeft size={scalePx(20, scale, 18, 24)} color="#CBD5E1" />
+                  </Pressable>
+
+                  <VolumeControl
+                    volume={volume}
+                    isMuted={isMuted}
+                    onChangeVolume={setVolume}
+                    onToggleMute={handleToggleMute}
+                  />
+
+                  <View
+                    style={{
+                      height: hudHeight,
+                      paddingHorizontal: scalePx(14, scale, 12, 18),
+                    }}
+                    className="flex-row items-center gap-2 rounded-xl border border-[#1E293B] bg-[#111827]">
+                    <View className={`h-2.5 w-2.5 rounded-full ${CATEGORY_DOT_CLASS[category]}`} />
+                    <Text
+                      style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                      className="font-extrabold uppercase tracking-wider text-slate-200"
+                      numberOfLines={1}>
+                      {t.daily.categoryLabel(categoryLabel)}
+                    </Text>
+                  </View>
+                </View>
+
+                <View
+                  style={{
+                    height: hudHeight,
+                    paddingHorizontal: scalePx(18, scale, 14, 24),
+                  }}
+                  className="items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827]">
+                  <Text
+                    style={{ fontSize: scalePx(15, scale, 13, 18) }}
+                    className="font-black tracking-wide text-slate-100">
+                    {isCompleted
+                      ? t.daily.inspectCardHeader(displayCardNumber, totalCards)
+                      : t.daily.activeCardHeader(displayCardNumber, totalCards)}
+                  </Text>
+                </View>
+
+                {isCompleted ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t.daily.viewSummaryA11y}
+                    onPress={() =>
+                      setInspectState((prev) => ({ ...prev, category, active: false }))
+                    }
+                    style={{
+                      height: hudHeight,
+                      paddingHorizontal: scalePx(16, scale, 14, 22),
+                    }}
+                    className="flex-row items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25">
+                    <Trophy size={scalePx(17, scale, 15, 20)} color="#4ADE80" />
+                    <Text
+                      style={{ fontSize: scalePx(15, scale, 13, 18) }}
+                      className="font-extrabold text-emerald-200">
+                      {t.daily.summaryScore(formatNumber(score))}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <View className="flex-row items-center gap-2.5">
+                    <View
+                      style={{
+                        height: hudHeight,
+                        paddingHorizontal: scalePx(16, scale, 13, 22),
+                      }}
+                      className="flex-row items-center gap-2 rounded-xl border border-[#1E293B] bg-[#111827]">
+                      <Trophy size={scalePx(17, scale, 15, 20)} color="#4ADE80" />
+                      <Text
+                        style={{
+                          fontSize: scalePx(16, scale, 14, 20),
+                          fontVariant: ['tabular-nums'],
+                        }}
+                        className="font-black text-white">
+                        {formatNumber(score)}
+                      </Text>
+                    </View>
+
+                    <View
+                      style={{
+                        height: hudHeight,
+                        paddingHorizontal: scalePx(14, scale, 12, 18),
+                      }}
+                      className="flex-row items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/15">
+                      <Zap size={scalePx(16, scale, 14, 19)} color="#FBBF24" />
+                      <Text
+                        style={{
+                          fontSize: scalePx(16, scale, 14, 20),
+                          fontVariant: ['tabular-nums'],
+                        }}
+                        className="font-black text-amber-300">
+                        {formatCombo(comboMultiplier)}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+              </View>
+
+              {/* Desktop Countdown Bar OR Completed 1-10 Card Selector */}
+              {!isCompleted ? (
+                <View className="flex-row items-center gap-3">
+                  <View
+                    style={{ height: scalePx(12, scale, 10, 15) }}
+                    className="flex-1 overflow-hidden rounded-full bg-[#1E293B]">
+                    <View
+                      className={`h-full rounded-full ${
+                        isDangerTime ? 'bg-red-500' : 'bg-[#22C55E]'
+                      }`}
+                      style={{ width: `${timerPercent}%` }}
+                    />
+                  </View>
+
+                  <View
+                    style={{ minWidth: scalePx(78, scale, 68, 92) }}
+                    className="flex-row items-center justify-end gap-1.5">
+                    <Clock
+                      size={scalePx(16, scale, 14, 19)}
+                      color={isDangerTime ? '#EF4444' : '#94A3B8'}
+                    />
+                    <Text
+                      style={{
+                        fontSize: scalePx(16, scale, 14, 19),
+                        fontVariant: ['tabular-nums'],
+                      }}
+                      className={`font-mono font-black ${
+                        isDangerTime ? 'text-red-500' : 'text-slate-200'
+                      }`}>
+                      {formatSeconds(remainingMs)}
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <View className="flex-row items-center gap-3">
+                  <View className="flex-row items-center gap-1.5 rounded-full border border-slate-700 bg-[#111827] px-3 py-1.5">
+                    <Lock size={scalePx(12, scale, 11, 14)} color="#94A3B8" />
+                    <Text
+                      style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                      className="font-bold uppercase tracking-wider text-slate-300">
+                      {t.daily.completedReviewBadge}
+                    </Text>
+                  </View>
+
+                  <View className="flex-1 flex-row gap-1.5">
+                    {matchups.map((item, idx) => {
+                      const cardOutcome = results[idx] ?? 'wrong';
+                      const isSelected = idx === clampedInspectIndex;
+                      const colorClass =
+                        cardOutcome === 'correct'
+                          ? isSelected
+                            ? 'border-white bg-emerald-500'
+                            : 'border-emerald-500/40 bg-emerald-500/20 hover:bg-emerald-500/30'
+                          : cardOutcome === 'timeout'
+                            ? isSelected
+                              ? 'border-white bg-amber-500'
+                              : 'border-amber-500/40 bg-amber-500/20 hover:bg-amber-500/30'
+                            : isSelected
+                              ? 'border-white bg-rose-500'
+                              : 'border-rose-500/40 bg-rose-500/20 hover:bg-rose-500/30';
+
+                      return (
+                        <Pressable
+                          key={item.card_index}
+                          accessibilityRole="button"
+                          accessibilityLabel={t.daily.inspectCardA11y(idx + 1)}
+                          onPress={() =>
+                            setInspectState({ category, active: true, index: idx })
+                          }
+                          style={{ height: scalePx(36, scale, 32, 42) }}
+                          className={`flex-1 items-center justify-center rounded-xl border ${colorClass}`}>
+                          <Text
+                            style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                            className={`font-black ${
+                              isSelected ? 'text-[#090D16]' : 'text-slate-100'
+                            }`}>
+                            {idx + 1}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+            </View>
+
+            {/* Desktop Main Content */}
+            {!isHydrated ? (
+              <View className="flex-1 items-center justify-center gap-3 py-16">
+                <Text
+                  style={{ fontSize: scalePx(18, scale, 15, 22) }}
+                  className="font-bold uppercase tracking-widest text-slate-300">
+                  {t.daily.loadingTitle(categoryLabel)}
+                </Text>
+                <Text
+                  style={{ fontSize: scalePx(14, scale, 13, 17) }}
+                  className="text-slate-500">
+                  {t.daily.loadingSubtitle}
+                </Text>
+              </View>
+            ) : loadError || !activeMatchup ? (
+              <View className="flex-1 items-center justify-center py-12">
+                <View
+                  style={{
+                    width: '100%',
+                    maxWidth: scalePx(520, scale, 440, 620),
+                    padding: scalePx(32, scale, 24, 40),
+                  }}
+                  className="rounded-3xl border border-rose-500/30 bg-[#111827]">
+                  <Text
+                    style={{ fontSize: scalePx(22, scale, 18, 26) }}
+                    className="text-center font-black text-white">
+                    {t.daily.loadErrorTitle(categoryLabel)}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: scalePx(15, scale, 13, 17),
+                      lineHeight: scalePx(22, scale, 19, 25),
+                    }}
+                    className="mt-3 text-center text-slate-400">
+                    {localizedLoadError}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t.daily.retryLoadA11y}
+                    onPress={retryLoad}
+                    style={{ paddingVertical: scalePx(16, scale, 14, 20) }}
+                    className="mt-6 flex-row items-center justify-center gap-2.5 rounded-2xl bg-[#22C55E] hover:bg-[#16A34A]">
+                    <RefreshCw size={scalePx(18, scale, 16, 21)} color="#052E16" />
+                    <Text
+                      style={{ fontSize: scalePx(16, scale, 14, 19) }}
+                      className="font-black tracking-wide text-[#052E16]">
+                      {t.daily.retryLoadCta}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : !isCompleted && (showFirstDuelHelp || status === 'idle') ? (
+              <View className="flex-1 items-center justify-center gap-3 py-16">
+                <Text
+                  style={{ fontSize: scalePx(18, scale, 15, 22) }}
+                  className="font-bold uppercase tracking-widest text-slate-300">
+                  {t.daily.loadingTitle(categoryLabel)}
+                </Text>
+                <Text
+                  style={{ fontSize: scalePx(14, scale, 13, 17) }}
+                  className="text-slate-500">
+                  {t.daily.loadingSubtitle}
+                </Text>
+              </View>
+            ) : (
+              <View
+                style={{ gap: scalePx(20, scale, 14, 28) }}
+                className="flex-1 justify-between">
+                {/* Side-by-Side Head-to-Head Arena */}
+                <View
+                  style={{
+                    flex: 1,
+                    maxHeight: arenaMaxHeight,
+                    minHeight: scalePx(340, scale, 300, 420),
+                  }}
+                  className="relative my-auto flex-row items-stretch">
+                  <TrackCard
+                    role="anchor"
+                    track={activeMatchup.track_a}
+                    revealed
+                    desktopLayout={desktopTrackLayout}
+                    isPlayingSnippet={
+                      isSnippetPlaying && activeTrackId === activeMatchup.track_a.id
+                    }
+                    snippetProgress={
+                      activeTrackId === activeMatchup.track_a.id ? snippetProgress : 0
+                    }
+                    onToggleSnippet={
+                      activeMatchup.track_a.preview_url
+                        ? () =>
+                            handleToggleTrackSnippet(
+                              'anchor',
+                              activeMatchup.track_a.id,
+                              activeMatchup.track_a.preview_url!,
+                              activeMatchup.track_a.deezer_id
+                            )
+                        : undefined
+                    }
+                  />
+
+                  {/* Center Vertical Seam with Scaled VS Bolt Medallion */}
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      width: seamWidth,
+                      zIndex: 20,
+                      elevation: 20,
+                      overflow: 'visible',
+                    }}
+                    className="items-center justify-center">
+                    <VsBoltBadge
+                      size={vsSize}
+                      revealed={isChallengerRevealed}
+                      outcome={activeOutcome}
+                      accessibilityLabel={t.daily.vsBadge}
+                    />
+                  </View>
+
+                  <TrackCard
+                    role="challenger"
+                    track={activeMatchup.track_b}
+                    revealed={isChallengerRevealed}
+                    outcome={activeOutcome}
+                    pointsAwarded={activePointsAwarded}
+                    desktopLayout={desktopTrackLayout}
+                    isPlayingSnippet={
+                      isSnippetPlaying && activeTrackId === activeMatchup.track_b.id
+                    }
+                    snippetProgress={
+                      activeTrackId === activeMatchup.track_b.id ? snippetProgress : 0
+                    }
+                    onToggleSnippet={
+                      activeMatchup.track_b.preview_url
+                        ? () =>
+                            handleToggleTrackSnippet(
+                              'challenger',
+                              activeMatchup.track_b.id,
+                              activeMatchup.track_b.preview_url!,
+                              activeMatchup.track_b.deezer_id
+                            )
+                        : undefined
+                    }
+                  />
+                </View>
+
+                {/* Desktop Bottom Action Deck */}
+                {!isCompleted ? (
+                  <View
+                    style={{
+                      width: '100%',
+                      maxWidth: actionDeckMaxWidth,
+                      alignSelf: 'center',
+                      gap: scalePx(10, scale, 6, 12),
+                    }}>
+                    <View
+                      style={{ gap: scalePx(18, scale, 14, 24) }}
+                      className="flex-row">
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t.daily.higherA11y}
+                        disabled={status !== 'playing'}
+                        onPress={() => submitGuess('UP')}
+                        style={{ paddingVertical: scalePx(18, scale, 14, 24) }}
+                        className={`flex-1 flex-row items-center justify-center gap-3 rounded-2xl border-b-4 border-emerald-700 bg-[#22C55E] active:translate-y-0.5 ${
+                          status !== 'playing' ? 'opacity-60' : 'hover:bg-[#16A34A]'
+                        }`}>
+                        <Text
+                          style={{ fontSize: scalePx(22, scale, 18, 28) }}
+                          className="font-black tracking-wide text-[#052E16]">
+                          {t.daily.higherButton}
+                        </Text>
+                        <View className="rounded-lg bg-[#052E16]/15 px-2.5 py-1">
+                          <Text
+                            style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                            className="font-mono font-black text-[#052E16]">
+                            {language === 'fr' ? '↑ / Z' : '↑ / W'}
+                          </Text>
+                        </View>
+                      </Pressable>
+
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t.daily.lowerA11y}
+                        disabled={status !== 'playing'}
+                        onPress={() => submitGuess('DOWN')}
+                        style={{ paddingVertical: scalePx(18, scale, 14, 24) }}
+                        className={`flex-1 flex-row items-center justify-center gap-3 rounded-2xl border-b-4 border-rose-800 bg-rose-500 active:translate-y-0.5 ${
+                          status !== 'playing' ? 'opacity-60' : 'hover:bg-rose-600'
+                        }`}>
+                        <Text
+                          style={{ fontSize: scalePx(22, scale, 18, 28) }}
+                          className="font-black tracking-wide text-white">
+                          {t.daily.lowerButton}
+                        </Text>
+                        <View className="rounded-lg bg-black/20 px-2.5 py-1">
+                          <Text
+                            style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                            className="font-mono font-black text-rose-100">
+                            ↓ / S
+                          </Text>
+                        </View>
+                      </Pressable>
+                    </View>
+
+                    <Text
+                      style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                      className="text-center font-medium text-slate-400">
+                      {t.daily.playShortcuts}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={{ gap: scalePx(10, scale, 8, 14) }}>
+                    <View
+                      style={{ gap: scalePx(16, scale, 12, 22) }}
+                      className="flex-row items-stretch">
+                      {/* Inspection Details Panel */}
+                      <View
+                        style={{
+                          flex: 1.15,
+                          padding: scalePx(12, scale, 10, 16),
+                          gap: scalePx(10, scale, 8, 12),
+                        }}
+                        className="flex-row rounded-2xl border border-[#1E293B] bg-[#111827]">
+                        <View className="flex-1 justify-center rounded-xl border border-[#1E293B] bg-[#090D16] px-3.5 py-2">
+                          <Text
+                            style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                            className="font-bold uppercase tracking-wider text-slate-400">
+                            {t.daily.yourPickLabel}
+                          </Text>
+                          <Text
+                            style={{ fontSize: scalePx(15, scale, 13, 18) }}
+                            className="mt-0.5 font-extrabold text-white">
+                            {formatPickLabel(inspectedGuess)}
+                          </Text>
+                        </View>
+
+                        <View className="flex-1 justify-center rounded-xl border border-[#1E293B] bg-[#090D16] px-3.5 py-2">
+                          <Text
+                            style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                            className="font-bold uppercase tracking-wider text-slate-400">
+                            {t.daily.answerLabel}
+                          </Text>
+                          <Text
+                            style={{ fontSize: scalePx(15, scale, 13, 18) }}
+                            className={`mt-0.5 font-extrabold ${
+                              activeOutcome === 'correct'
+                                ? 'text-emerald-300'
+                                : activeOutcome === 'wrong' || activeOutcome === 'timeout'
+                                  ? 'text-rose-400'
+                                  : 'text-slate-300'
+                            }`}>
+                            {inspectedAnswerLabel}
+                          </Text>
+                        </View>
+
+                        <View className="justify-center rounded-xl border border-[#1E293B] bg-[#090D16] px-4 py-2">
+                          <Text
+                            style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                            className="font-bold uppercase tracking-wider text-slate-400">
+                            {t.daily.speedLabel}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: scalePx(15, scale, 13, 18),
+                              fontVariant: ['tabular-nums'],
+                            }}
+                            className="mt-0.5 font-mono font-extrabold text-sky-300">
+                            {typeof inspectedTimeMs === 'number'
+                              ? formatSeconds(inspectedTimeMs)
+                              : '—'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Prev / Summary / Next Controls */}
+                      <View
+                        style={{ flex: 1, gap: scalePx(10, scale, 8, 14) }}
+                        className="flex-row items-stretch">
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t.daily.prevCardA11y}
+                          disabled={clampedInspectIndex <= 0}
+                          onPress={() =>
+                            setInspectState({
+                              category,
+                              active: true,
+                              index: Math.max(0, clampedInspectIndex - 1),
+                            })
+                          }
+                          className={`flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border border-[#1E293B] bg-[#111827] px-3 ${
+                            clampedInspectIndex <= 0 ? 'opacity-40' : 'hover:bg-[#1E293B]'
+                          }`}>
+                          <ChevronLeft size={scalePx(19, scale, 17, 22)} color="#E2E8F0" />
+                          <Text
+                            style={{ fontSize: scalePx(14, scale, 12, 16) }}
+                            className="font-extrabold uppercase tracking-wider text-slate-200">
+                            {t.daily.prevButton}
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t.daily.openResultsA11y}
+                          onPress={() =>
+                            setInspectState((prev) => ({ ...prev, category, active: false }))
+                          }
+                          className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 px-3 hover:bg-emerald-500/25">
+                          <Trophy size={scalePx(18, scale, 16, 21)} color="#4ADE80" />
+                          <Text
+                            style={{ fontSize: scalePx(14, scale, 12, 16) }}
+                            className="font-extrabold uppercase tracking-wider text-emerald-200">
+                            {t.daily.resultsButton}
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t.daily.nextCardA11y}
+                          disabled={clampedInspectIndex >= totalCards - 1}
+                          onPress={() =>
+                            setInspectState({
+                              category,
+                              active: true,
+                              index: Math.min(totalCards - 1, clampedInspectIndex + 1),
+                            })
+                          }
+                          className={`flex-1 flex-row items-center justify-center gap-1.5 rounded-2xl border border-[#1E293B] bg-[#111827] px-3 ${
+                            clampedInspectIndex >= totalCards - 1
+                              ? 'opacity-40'
+                              : 'hover:bg-[#1E293B]'
+                          }`}>
+                          <Text
+                            style={{ fontSize: scalePx(14, scale, 12, 16) }}
+                            className="font-extrabold uppercase tracking-wider text-slate-200">
+                            {t.daily.nextButton}
+                          </Text>
+                          <ChevronRight size={scalePx(19, scale, 17, 22)} color="#E2E8F0" />
+                        </Pressable>
+                      </View>
+                    </View>
+
+                    <Text
+                      style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                      className="text-center font-medium text-slate-400">
+                      {t.daily.inspectShortcuts}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        </ScrollView>
+
+        {modals}
+      </SafeAreaView>
+    );
+  }
+
+  const mobileBody = (
+    <View className="flex-1 gap-3">
           {/* Top Navigation & HUD */}
-          <View className="z-30 gap-3">
+          <View className="z-30 gap-2.5">
             <View className="z-40 flex-row items-center justify-between gap-2">
               <View className="flex-row items-center gap-2">
                 <Pressable
@@ -501,10 +1190,17 @@ export default function DailyDuelScreen() {
                 </Pressable>
               </View>
             </View>
+          ) : !isCompleted && (showFirstDuelHelp || status === 'idle') ? (
+            <View className="flex-1 items-center justify-center gap-2 py-16">
+              <Text className="text-sm font-bold uppercase tracking-widest text-slate-300">
+                {t.daily.loadingTitle(categoryLabel)}
+              </Text>
+              <Text className="text-xs text-slate-500">{t.daily.loadingSubtitle}</Text>
+            </View>
           ) : (
-            <View className="flex-1 justify-between gap-4">
-              {/* Arena: Top Anchor Card + VS Divider + Bottom Challenger Card */}
-              <View className="gap-2">
+            <View className="flex-1 justify-between gap-3">
+              {/* Arena: Compact Anchor Card + Green CD VS Lightning Emblem + Compact Challenger Card */}
+              <View className="relative my-auto">
                 <TrackCard
                   role="anchor"
                   track={activeMatchup.track_a}
@@ -528,26 +1224,16 @@ export default function DailyDuelScreen() {
                   }
                 />
 
-                {/* VS Divider Badge */}
-                <View className="z-10 -my-3 items-center justify-center">
-                  <View
-                    className={`h-11 min-w-[44px] items-center justify-center rounded-full border-2 px-2.5 shadow-md ${
-                      !isChallengerRevealed
-                        ? 'border-[#1E293B] bg-[#090D16]'
-                        : activeOutcome === 'correct'
-                          ? 'border-emerald-400 bg-emerald-950'
-                          : 'border-rose-500 bg-rose-950'
-                    }`}>
-                    {!isChallengerRevealed ? (
-                      <Text className="text-[11px] font-black tracking-widest text-white">
-                        {t.daily.vsBadge}
-                      </Text>
-                    ) : activeOutcome === 'correct' ? (
-                      <Check size={20} color="#34D399" />
-                    ) : (
-                      <X size={20} color="#FB7185" />
-                    )}
-                  </View>
+                {/* Center Seam with Green CD VS + Lightning Bolt Medallion */}
+                <View
+                  pointerEvents="none"
+                  className="z-20 h-3.5 items-center justify-center overflow-visible"
+                  style={{ zIndex: 20, elevation: 20 }}>
+                  <VsBoltBadge
+                    revealed={isChallengerRevealed}
+                    outcome={activeOutcome}
+                    accessibilityLabel={t.daily.vsBadge}
+                  />
                 </View>
 
                 <TrackCard
@@ -578,7 +1264,7 @@ export default function DailyDuelScreen() {
 
               {/* Bottom Controls: Active Play Buttons OR Completed Inspection Details & Stepper */}
               {!isCompleted ? (
-                <View className="gap-2 pt-1">
+                <View className="gap-1.5">
                   <View className="flex-row gap-3">
                     <Pressable
                       accessibilityRole="button"
@@ -629,7 +1315,14 @@ export default function DailyDuelScreen() {
                         <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           {t.daily.answerLabel}
                         </Text>
-                        <Text className="mt-0.5 text-xs font-extrabold text-emerald-300">
+                        <Text
+                          className={`mt-0.5 text-xs font-extrabold ${
+                            activeOutcome === 'correct'
+                              ? 'text-emerald-300'
+                              : activeOutcome === 'wrong' || activeOutcome === 'timeout'
+                                ? 'text-rose-400'
+                                : 'text-slate-300'
+                          }`}>
                           {inspectedAnswerLabel}
                         </Text>
                       </View>
@@ -711,39 +1404,22 @@ export default function DailyDuelScreen() {
             </View>
           )}
         </View>
-      </ScrollView>
+  );
 
-      {isCompleted && (
-        <ResultsModal
-          visible={showResultsModal && !showFeedback}
-          category={category}
-          completedCategories={completedCategories}
-          playDate={activePlayDate}
-          score={score}
-          matchups={matchups}
-          results={results}
-          guesses={guesses}
-          pointsByCard={pointsByCard}
-          answerTimesMs={answerTimesMs}
-          onInspectCard={handleInspectCard}
-          onSelectCategory={handleSelectCategory}
-          onHome={() => {
-            stopAudio();
-            router.replace('/');
-          }}
-          onOpenFeedback={() => {
-            trackFeatureUsed('feedback_open', { screen: 'results', category });
-            setShowFeedback(true);
-          }}
-        />
+  return (
+    <SafeAreaView className="flex-1 bg-[#090D16]">
+      {Platform.OS === 'web' ? (
+        <View className="flex-1 px-4 pt-3 pb-4">{mobileBody}</View>
+      ) : (
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="flex-grow px-4 pt-3 pb-4"
+          showsVerticalScrollIndicator={false}>
+          {mobileBody}
+        </ScrollView>
       )}
 
-      <FeedbackModal
-        visible={showFeedback}
-        onClose={() => setShowFeedback(false)}
-        initialTopic="song"
-        screen="results"
-      />
+      {modals}
     </SafeAreaView>
   );
 }

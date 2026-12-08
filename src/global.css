@@ -11,13 +11,47 @@
     monospace;
 }
 
-html,
-body,
-#root {
-  height: 100%;
-  height: 100dvh;
-  height: var(--app-height, 100dvh);
-  max-height: var(--app-height, 100dvh);
+html {
+  min-height: 100%;
+  height: auto;
   background-color: #090d16;
-  overscroll-behavior-y: none;
+  overscroll-behavior-y: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: var(--app-height, 100dvh);
+  height: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background-color: #090d16;
+  overscroll-behavior-y: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: var(--app-height, 100dvh);
+  height: auto;
+  background-color: #090d16;
+  overscroll-behavior-y: auto;
+}
+
+@media (min-width: 768px) and (min-height: 520px) {
+  html,
+  body,
+  #root {
+    height: var(--app-height, 100dvh);
+    max-height: var(--app-height, 100dvh);
+    overflow: hidden;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+  }
 }
