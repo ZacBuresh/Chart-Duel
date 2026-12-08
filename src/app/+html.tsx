@@ -1,4 +1,4 @@
-import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
+import { useServerDocumentContext } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
 export default function Root({ children }: PropsWithChildren) {
@@ -50,7 +50,6 @@ export default function Root({ children }: PropsWithChildren) {
         />
         <meta name="twitter:image" content="https://chartduelgame.com/og-icon.png" />
 
-        <ScrollViewStyleReset />
         {headNodes}
       </head>
       <body {...bodyAttributes}>

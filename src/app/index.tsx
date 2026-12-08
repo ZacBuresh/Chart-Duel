@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Link, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -20,10 +20,12 @@ import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
 import { HowToPlayModal } from '@/components/chart-duel/how-to-play-modal';
 import { LanguageSelector } from '@/components/chart-duel/language-selector';
 import { useI18n } from '@/i18n';
+import { scalePx, useViewport } from '../../hooks/useViewport';
 import { trackFeatureUsed } from '../../services/monitoring';
 import {
   clearAllDailyDuelStates,
   loadAllDailyDuelStates,
+  resetDailyPlaysAndOnboarding,
   type PersistedDailyDuelState,
 } from '../../services/storage';
 import {
@@ -40,9 +42,65 @@ interface LockedModeCardProps {
   title: string;
   description: string;
   icon: 'qr' | 'infinite';
+  desktopScale?: number;
 }
 
-function LockedModeCard({ badgeLabel, title, description, icon }: LockedModeCardProps) {
+function LockedModeCard({
+  badgeLabel,
+  title,
+  description,
+  icon,
+  desktopScale,
+}: LockedModeCardProps) {
+  if (typeof desktopScale === 'number') {
+    const iconBoxSize = scalePx(44, desktopScale, 38, 52);
+    const iconSize = scalePx(22, desktopScale, 18, 26);
+
+    return (
+      <View
+        style={{ padding: scalePx(24, desktopScale, 18, 30) }}
+        className="flex-1 justify-between rounded-3xl border border-[#1E293B] bg-[#111827]/90 opacity-60">
+        <View className="flex-row items-center justify-between gap-3">
+          <View className="flex-row items-center gap-2 rounded-full border border-slate-700 bg-slate-800/80 px-3.5 py-1.5">
+            <Lock size={scalePx(13, desktopScale, 12, 15)} color="#94A3B8" />
+            <Text
+              style={{ fontSize: scalePx(12, desktopScale, 11, 14) }}
+              className="font-extrabold uppercase tracking-widest text-slate-300">
+              {badgeLabel}
+            </Text>
+          </View>
+
+          <View
+            style={{ height: iconBoxSize, width: iconBoxSize }}
+            className="items-center justify-center rounded-2xl border border-slate-700/80 bg-slate-800/70">
+            {icon === 'qr' ? (
+              <QrCode size={iconSize} color="#94A3B8" />
+            ) : (
+              <InfinityIcon size={iconSize} color="#94A3B8" />
+            )}
+          </View>
+        </View>
+
+        <View style={{ marginTop: scalePx(14, desktopScale, 10, 18) }}>
+          <Text
+            style={{ fontSize: scalePx(21, desktopScale, 18, 25) }}
+            className="font-extrabold text-white">
+            {title}
+          </Text>
+          <Text
+            style={{
+              fontSize: scalePx(15, desktopScale, 13, 17),
+              lineHeight: scalePx(22, desktopScale, 19, 25),
+              marginTop: scalePx(6, desktopScale, 4, 8),
+            }}
+            className="text-slate-400">
+            {description}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View className="rounded-3xl border border-[#1E293B] bg-[#111827] p-5 opacity-50">
       <View className="mb-3 flex-row items-center justify-between gap-2">
@@ -104,6 +162,7 @@ const CATEGORY_BADGE_STYLES: Record<
 
 export default function HomeScreen() {
   const { t, formatNumber, formatIsoDate } = useI18n();
+  const { isDesktop, scale, stageMaxWidth } = useViewport();
   const { reset } = useLocalSearchParams<{ reset?: string }>();
   const [selectedCategory, setSelectedCategory] = useState<DuelCategory>(DEFAULT_CATEGORY);
   const [todayDate, setTodayDate] = useState<string>(() => getLocalIsoDate());
@@ -123,6 +182,7 @@ export default function HomeScreen() {
       const currentDate = getLocalIsoDate();
       if (__DEV__ && reset === '1') {
         clearAllDailyDuelStates(currentDate);
+        resetDailyPlaysAndOnboarding();
         router.replace('/');
       }
       setTodayDate(currentDate);
@@ -147,13 +207,358 @@ export default function HomeScreen() {
       ? t.home.resumeDuelCta(selectedCategoryCopy.label)
       : t.home.playDuelCta(selectedCategoryCopy.label);
 
-  return (
-    <SafeAreaView className="flex-1 bg-[#090D16]">
-      <ScrollView
-        className="flex-1"
-        contentContainerClassName="flex-grow px-5 pt-6 pb-12"
-        showsVerticalScrollIndicator={false}>
-        <View className="flex-1 justify-between gap-6">
+  if (isDesktop) {
+    const logoSize = scalePx(72, scale, 58, 88);
+    const headerButtonHeight = scalePx(44, scale, 40, 52);
+    const gridGap = scalePx(24, scale, 16, 32);
+    const sideGap = scalePx(18, scale, 14, 24);
+    const heroPadding = scalePx(32, scale, 22, 42);
+
+    return (
+      <SafeAreaView className="flex-1 bg-transparent">
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingHorizontal: scalePx(28, scale, 20, 48),
+            paddingVertical: scalePx(24, scale, 18, 36),
+          }}
+          showsVerticalScrollIndicator={false}>
+          <View
+            style={{
+              width: '100%',
+              maxWidth: stageMaxWidth,
+              alignSelf: 'center',
+              flex: 1,
+              justifyContent: 'space-between',
+              gap: scalePx(24, scale, 18, 32),
+            }}>
+            {/* Desktop Header */}
+            <View className="z-40 flex-row items-center justify-between gap-4">
+              <View className="min-w-0 flex-1 flex-row items-center gap-4">
+                <Image
+                  source={headerLogo}
+                  accessibilityLabel={t.home.logoA11y}
+                  style={{ width: logoSize, height: logoSize, flexShrink: 0 }}
+                  contentFit="contain"
+                />
+
+                <View className="min-w-0 flex-1">
+                  <Text
+                    style={{
+                      fontSize: scalePx(36, scale, 28, 46),
+                      lineHeight: scalePx(40, scale, 32, 50),
+                    }}
+                    className="font-black tracking-tight text-white"
+                    numberOfLines={1}>
+                    CHART DUEL
+                  </Text>
+                  <Text
+                    style={{ fontSize: scalePx(15, scale, 13, 18) }}
+                    className="mt-0.5 font-medium text-slate-400"
+                    numberOfLines={1}>
+                    {t.home.tagline}
+                  </Text>
+                </View>
+              </View>
+
+              <View className="z-50 flex-row items-center gap-3">
+                <LanguageSelector />
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.home.howToPlayA11y}
+                  onPress={() => {
+                    trackFeatureUsed('how_to_play_open');
+                    setShowHelp(true);
+                  }}
+                  style={{
+                    height: headerButtonHeight,
+                    paddingHorizontal: scalePx(16, scale, 14, 20),
+                  }}
+                  className="flex-row items-center justify-center gap-2 rounded-xl border border-[#1E293B] bg-[#111827] hover:border-slate-600 hover:bg-[#1E293B]">
+                  <HelpCircle size={scalePx(18, scale, 16, 21)} color="#CBD5E1" />
+                  <Text
+                    style={{ fontSize: scalePx(14, scale, 13, 16) }}
+                    className="font-extrabold text-slate-200">
+                    {t.howToPlay.title}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Desktop Bento Stage: Primary Daily Duel (Left) + Upcoming Modes & Feedback (Right) */}
+            <View
+              style={{ gap: gridGap }}
+              className="my-auto flex-row items-stretch">
+              {/* Primary Hero Card: Daily Duel — 4 Categories */}
+              <View
+                style={{
+                  flex: 1.45,
+                  padding: heroPadding,
+                  gap: scalePx(20, scale, 16, 26),
+                }}
+                className="justify-between rounded-3xl border border-emerald-500/40 bg-[#111827]/95 shadow-2xl">
+                <View style={{ gap: scalePx(12, scale, 10, 16) }}>
+                  <View className="flex-row flex-wrap items-center justify-between gap-3">
+                    <View
+                      className={`flex-row items-center gap-2 rounded-full border px-4 py-1.5 ${selectedStyle.pill}`}>
+                      <View className={`h-2.5 w-2.5 rounded-full ${selectedStyle.dot}`} />
+                      <Text
+                        style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                        className={`font-extrabold uppercase tracking-wider ${selectedStyle.text}`}>
+                        {t.home.categoryBadge(selectedCategoryCopy.label)}
+                      </Text>
+                    </View>
+
+                    <View
+                      className={`flex-row items-center gap-1.5 rounded-full border px-3.5 py-1.5 ${
+                        isDailyCompleted
+                          ? 'border-emerald-400/35 bg-emerald-500/15'
+                          : 'border-[#1E293B] bg-[#090D16]'
+                      }`}>
+                      {isDailyCompleted ? (
+                        <CheckCircle2 size={scalePx(15, scale, 13, 17)} color="#4ADE80" />
+                      ) : (
+                        <Flame size={scalePx(15, scale, 13, 17)} color="#F59E0B" />
+                      )}
+                      <Text
+                        style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                        className={`font-bold ${
+                          isDailyCompleted ? 'text-emerald-200' : 'text-slate-300'
+                        }`}>
+                        {isDailyCompleted && savedRun
+                          ? t.home.statusDone(formatNumber(savedRun.score))
+                          : isDailyInProgress && savedRun
+                            ? t.home.statusInProgress(savedRun.currentCardIndex + 1, totalCards)
+                            : t.home.statusReady}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={{ marginTop: scalePx(4, scale, 2, 8) }}>
+                    <Text
+                      style={{
+                        fontSize: scalePx(34, scale, 26, 44),
+                        lineHeight: scalePx(40, scale, 31, 50),
+                      }}
+                      className="font-black text-white">
+                      {t.home.dailyDuelTitle(selectedCategoryCopy.label)}
+                    </Text>
+                    <View className="mt-2 flex-row items-center gap-2">
+                      <Calendar size={scalePx(16, scale, 14, 18)} color="#94A3B8" />
+                      <Text
+                        style={{ fontSize: scalePx(15, scale, 13, 17) }}
+                        className="font-semibold text-slate-400">
+                        {formattedDate}
+                      </Text>
+                    </View>
+                    <Text
+                      style={{
+                        fontSize: scalePx(17, scale, 15, 20),
+                        lineHeight: scalePx(25, scale, 22, 29),
+                        marginTop: scalePx(12, scale, 8, 16),
+                      }}
+                      className="text-slate-300">
+                      {isDailyCompleted
+                        ? t.home.completedDescription(selectedCategoryCopy.label)
+                        : t.home.readyDescription(selectedCategoryCopy.subtitle)}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Category Switcher + Primary CTA */}
+                <View style={{ gap: scalePx(18, scale, 14, 24) }}>
+                  <View style={{ gap: scalePx(10, scale, 8, 12) }}>
+                    <View className="flex-row items-center justify-between">
+                      <Text
+                        style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                        className="font-extrabold uppercase tracking-widest text-slate-400">
+                        {t.home.chooseCategory}
+                      </Text>
+                      <Text
+                        style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                        className={`font-bold ${
+                          completedCount === DUEL_CATEGORIES.length
+                            ? 'text-emerald-400'
+                            : 'text-slate-400'
+                        }`}>
+                        {t.home.playedToday(completedCount, DUEL_CATEGORIES.length)}
+                      </Text>
+                    </View>
+
+                    <View className="flex-row gap-2 rounded-2xl border border-[#1E293B] bg-[#090D16] p-2">
+                      {DUEL_CATEGORIES.map((cat) => {
+                        const isSelected = cat.id === selectedCategory;
+                        const catRun = savedRuns[cat.id];
+                        const catDone = Boolean(catRun?.completed);
+                        const catInProgress = Boolean(
+                          catRun && !catRun.completed && catRun.results.length > 0
+                        );
+                        const catStyle = CATEGORY_BADGE_STYLES[cat.id];
+                        const catLabel = t.categories[cat.id].label;
+
+                        return (
+                          <Pressable
+                            key={cat.id}
+                            accessibilityRole="tab"
+                            accessibilityState={{ selected: isSelected }}
+                            accessibilityLabel={t.home.categoryTabA11y(catLabel, catDone)}
+                            onPress={() => {
+                              if (cat.id !== selectedCategory) {
+                                trackFeatureUsed('category_switch', {
+                                  category: cat.id,
+                                  location: 'home',
+                                });
+                              }
+                              setSelectedCategory(cat.id);
+                            }}
+                            style={{ paddingVertical: scalePx(14, scale, 11, 18) }}
+                            className={`flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border ${
+                              isSelected
+                                ? catStyle.activeTab
+                                : 'border-transparent bg-transparent hover:bg-[#111827]'
+                            }`}>
+                            {catDone ? (
+                              <CheckCircle2 size={scalePx(15, scale, 13, 17)} color="#4ADE80" />
+                            ) : catInProgress ? (
+                              <View className="h-2 w-2 rounded-full bg-amber-400" />
+                            ) : null}
+                            <Text
+                              style={{ fontSize: scalePx(15, scale, 13, 18) }}
+                              className={`font-extrabold ${
+                                isSelected ? catStyle.activeTabText : 'text-slate-400'
+                              }`}>
+                              {catLabel}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  <Link
+                    href={{ pathname: '/daily', params: { category: selectedCategory } }}
+                    asChild>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={primaryCtaLabel}
+                      style={{ paddingVertical: scalePx(20, scale, 16, 24) }}
+                      className={`flex-row items-center justify-center gap-3 rounded-2xl shadow-lg active:scale-[0.99] ${
+                        isDailyCompleted
+                          ? 'border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30'
+                          : 'border-b-4 border-emerald-700 bg-[#22C55E] hover:bg-[#16A34A]'
+                      }`}>
+                      {isDailyCompleted ? (
+                        <Eye size={scalePx(22, scale, 19, 26)} color="#7DD3FC" />
+                      ) : (
+                        <Play
+                          size={scalePx(22, scale, 19, 26)}
+                          color="#052E16"
+                          fill="#052E16"
+                        />
+                      )}
+                      <Text
+                        style={{ fontSize: scalePx(20, scale, 17, 24) }}
+                        className={`font-black tracking-wide ${
+                          isDailyCompleted ? 'text-sky-200' : 'text-[#052E16]'
+                        }`}>
+                        {primaryCtaLabel}
+                      </Text>
+                    </Pressable>
+                  </Link>
+                </View>
+              </View>
+
+              {/* Right Column: Upcoming Modes + Feedback Banner */}
+              <View style={{ flex: 1, gap: sideGap }} className="justify-between">
+                <LockedModeCard
+                  icon="qr"
+                  badgeLabel={t.home.comingSoon}
+                  title={t.home.qrModeTitle}
+                  description={t.home.qrModeDescription}
+                  desktopScale={scale}
+                />
+
+                <LockedModeCard
+                  icon="infinite"
+                  badgeLabel={t.home.comingSoon}
+                  title={t.home.infiniteModeTitle}
+                  description={t.home.infiniteModeDescription}
+                  desktopScale={scale}
+                />
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.home.feedbackBannerA11y}
+                  onPress={() => {
+                    trackFeatureUsed('feedback_open', { screen: 'home' });
+                    setShowFeedback(true);
+                  }}
+                  style={{
+                    paddingHorizontal: scalePx(20, scale, 16, 26),
+                    paddingVertical: scalePx(18, scale, 14, 22),
+                  }}
+                  className="flex-row items-center justify-between gap-3 rounded-3xl border border-[#1E293B] bg-[#111827]/95 hover:border-emerald-500/40 hover:bg-[#162033]">
+                  <View className="flex-1 flex-row items-center gap-3.5">
+                    <View
+                      style={{
+                        height: scalePx(44, scale, 38, 52),
+                        width: scalePx(44, scale, 38, 52),
+                      }}
+                      className="items-center justify-center rounded-2xl border border-emerald-400/25 bg-emerald-500/10">
+                      <MessageSquare size={scalePx(20, scale, 17, 23)} color="#4ADE80" />
+                    </View>
+                    <View className="min-w-0 flex-1">
+                      <Text
+                        style={{ fontSize: scalePx(16, scale, 14, 18) }}
+                        className="font-extrabold text-white"
+                        numberOfLines={1}>
+                        {t.home.feedbackBannerTitle}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: scalePx(13, scale, 12, 15),
+                          lineHeight: scalePx(18, scale, 16, 21),
+                        }}
+                        className="mt-0.5 text-slate-400"
+                        numberOfLines={2}>
+                        {t.home.feedbackBannerSubtitle}
+                      </Text>
+                    </View>
+                  </View>
+                  <View className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-1.5">
+                    <Text
+                      style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                      className="font-extrabold uppercase tracking-wider text-emerald-300">
+                      {t.home.feedbackBannerAction}
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Desktop Footer */}
+            <Text
+              style={{ fontSize: scalePx(13, scale, 12, 15) }}
+              className="text-center font-medium text-slate-500">
+              {t.home.footerRules}
+            </Text>
+          </View>
+        </ScrollView>
+
+        <HowToPlayModal visible={showHelp} onClose={() => setShowHelp(false)} />
+        <FeedbackModal
+          visible={showFeedback}
+          onClose={() => setShowFeedback(false)}
+          screen="home"
+        />
+      </SafeAreaView>
+    );
+  }
+
+  const mobileBody = (
+    <View className="flex-1 justify-between gap-6">
           <View className="gap-5">
             {/* Header */}
             <View className="z-40 flex-row items-center justify-between gap-2.5">
@@ -380,7 +785,20 @@ export default function HomeScreen() {
             <Text className="text-center text-xs text-slate-500">{t.home.footerRules}</Text>
           </View>
         </View>
-      </ScrollView>
+  );
+
+  return (
+    <SafeAreaView className="flex-1 bg-[#090D16]">
+      {Platform.OS === 'web' ? (
+        <View className="flex-1 px-5 pt-6 pb-12">{mobileBody}</View>
+      ) : (
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="flex-grow px-5 pt-6 pb-12"
+          showsVerticalScrollIndicator={false}>
+          {mobileBody}
+        </ScrollView>
+      )}
 
       <HowToPlayModal visible={showHelp} onClose={() => setShowHelp(false)} />
       <FeedbackModal

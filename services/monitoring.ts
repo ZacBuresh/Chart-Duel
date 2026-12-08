@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 
+import { getRankGrade, type RankGrade } from './scoring';
 import {
   getOrCreateAnonymousUserId,
   recordRetentionDuelCompleted,
@@ -11,7 +12,7 @@ import {
 import type { DuelCategory } from './types';
 
 export type FeedbackTopic = 'bug' | 'idea' | 'song' | 'other';
-export type DuelRankGrade = 'S' | 'A' | 'B' | 'C' | 'D';
+export type DuelRankGrade = RankGrade;
 export type AppFeatureName =
   | 'daily_duel_start'
   | 'category_switch'
@@ -181,12 +182,12 @@ function getStreakBucket(days: number): string {
   return '15_plus';
 }
 
-export function getDuelRankGrade(score: number): DuelRankGrade {
-  if (score >= 9000) return 'S';
-  if (score >= 8000) return 'A';
-  if (score >= 6500) return 'B';
-  if (score >= 5000) return 'C';
-  return 'D';
+export function getDuelRankGrade(
+  score: number,
+  correctCount?: number,
+  totalCards?: number
+): DuelRankGrade {
+  return getRankGrade(score, correctCount, totalCards);
 }
 
 export function syncMetricsLanguage(language: AppLanguage): void {
@@ -341,7 +342,7 @@ export function trackDailyDuelCompleted(input: {
   const playRetention = recordRetentionDuelCompleted(input.playDate);
   if (!isSentryConfigured()) return;
 
-  const rankGrade = getDuelRankGrade(input.score);
+  const rankGrade = getDuelRankGrade(input.score, input.correctCount, input.totalCards);
   const userType =
     playRetention.profile.firstSeenDate === input.playDate ? 'new' : 'returning';
 

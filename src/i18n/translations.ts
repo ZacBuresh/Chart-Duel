@@ -1,4 +1,5 @@
 import type { FeedbackTopic } from '../../services/monitoring';
+import type { RankGrade } from '../../services/scoring';
 import type { AppLanguage } from '../../services/storage';
 import type { DuelCategory } from '../../services/types';
 
@@ -142,6 +143,7 @@ export interface TranslationDictionary {
     wrong: string;
     openTrackLabel: string;
     openTrackA11y: (title: string) => string;
+    popularityLabel: string;
     popularityRevealed: (popularity: number) => string;
     popularityHidden: string;
     pausePreviewA11y: (title: string) => string;
@@ -157,7 +159,7 @@ export interface TranslationDictionary {
     sliderA11y: string;
   };
   results: {
-    ranks: Record<'S' | 'A' | 'B' | 'C' | 'D', RankTranslation>;
+    ranks: Record<RankGrade, RankTranslation>;
     headerComplete: (playDate: string) => string;
     headerCompleteShort: (playDate: string) => string;
     categoryLabel: (category: string) => string;
@@ -221,18 +223,22 @@ export interface TranslationDictionary {
   howToPlay: {
     title: string;
     closeA11y: string;
-    introBeforeCategories: string;
-    introCategoriesBold: string;
-    introMiddle: string;
-    introMatchupsBold: string;
-    introAfterMatchups: string;
+    subtitle: string;
+    desktopSubtitle: string;
     higherTitle: string;
     higherBody: string;
+    desktopHigherBody: string;
     lowerTitle: string;
     lowerBody: string;
-    scoringTitle: string;
-    scoringBody: string;
-    footerNote: string;
+    desktopLowerBody: string;
+    tieNote: string;
+    speedTitle: string;
+    speedBody: string;
+    scoreTitle: string;
+    scoreBody: string;
+    dailyTitle: string;
+    dailyBody: string;
+    shortcutsHint: string;
     gotItButton: string;
   };
   feedback: {
@@ -321,7 +327,7 @@ const en: TranslationDictionary = {
     completedDescription: (category) =>
       `You completed today’s ${category} run. Replays are locked until tomorrow, but you can inspect every matchup.`,
     readyDescription: (subtitle) =>
-      `${subtitle}. Beat 10 matchups in 10 seconds per card and stack your combo up to 1.5x.`,
+      `${subtitle}. Beat 10 matchups in 10 seconds per card and stack your combo up to 1.2x.`,
     chooseCategory: 'Choose Category',
     playedToday: (completed, total) => `${completed}/${total} played today`,
     categoryTabA11y: (category, completed) =>
@@ -391,6 +397,7 @@ const en: TranslationDictionary = {
     wrong: 'Wrong',
     openTrackLabel: 'Listen',
     openTrackA11y: (title) => `Listen to ${title}`,
+    popularityLabel: 'Popularity',
     popularityRevealed: (popularity) => `Popularity: ${popularity}/100`,
     popularityHidden: 'Popularity: ???',
     pausePreviewA11y: (title) => `Pause ${title} preview`,
@@ -431,6 +438,11 @@ const en: TranslationDictionary = {
         label: 'D-Rank',
         tagline: 'Crate Digger • Back Tomorrow',
         shortTitle: 'Crate Digger',
+      },
+      F: {
+        label: 'F-Rank',
+        tagline: 'Off the Charts • Try Again Tomorrow',
+        shortTitle: 'Off the Charts',
       },
     },
     headerComplete: (playDate) => `Daily Duel Complete • ${playDate}`,
@@ -486,22 +498,26 @@ const en: TranslationDictionary = {
       `Chart Duel • ${playDate}\n${themeTitle}\nScore: ${formattedScore} / 10,000 (${correctCount}/${total})\n${squares}`,
   },
   howToPlay: {
-    title: 'How to Play Chart Duel',
+    title: 'How to Play',
     closeA11y: 'Close modal',
-    introBeforeCategories: 'Play ',
-    introCategoriesBold: '4 daily categories',
-    introMiddle: ' (General, Pop, Rap, and Rock) — each with ',
-    introMatchupsBold: '10 head-to-head track matchups',
-    introAfterMatchups: ' ranked by streaming popularity scores (0–100).',
-    higherTitle: 'HIGHER (or Tie)',
-    higherBody: "Pick HIGHER when Track B's popularity is greater than or equal to Track A's.",
+    subtitle:
+      'Two songs go head-to-head. Pick if the bottom song’s popularity is higher or lower.',
+    desktopSubtitle:
+      'Two songs go head-to-head. Pick if the Challenger song (right) has higher or lower popularity.',
+    higherTitle: 'HIGHER',
+    higherBody: 'Bottom song is more popular',
+    desktopHigherBody: 'Challenger song (right) is more popular',
     lowerTitle: 'LOWER',
-    lowerBody: "Pick LOWER when Track B's popularity is strictly less than Track A's.",
-    scoringTitle: '10-Second Speed & Combo Scoring',
-    scoringBody:
-      'Answer within 10.0s for a higher speed bonus. Consecutive hits boost your combo from 1.0x up to 1.5x; misses or timeouts reset combo to 0.5x. Max score: 10,000.',
-    footerNote:
-      'One official run per category each day — once completed, that category locks with no replays, and you can inspect every matchup card anytime. Desktop shortcuts: ↑ / W (HIGHER), ↓ / S (LOWER), and ← / → to browse completed cards.',
+    lowerBody: 'Bottom song is less popular',
+    desktopLowerBody: 'Challenger song (right) is less popular',
+    tieNote: 'Ties count as correct for both.',
+    speedTitle: '10s Timer w/ Combo Multipliers',
+    speedBody: 'Answer faster for more points. Correct guesses in a row grow your combo multiplier.',
+    scoreTitle: '10 Rounds • 10,000 Max',
+    scoreBody: 'Go 10/10 for S-Rank across 4 daily categories.',
+    dailyTitle: '1 Run per Category Daily',
+    dailyBody: 'No replays once finished, but you can review every card.',
+    shortcutsHint: 'Keys: ↑ / W Higher • ↓ / S Lower • ← / → Review',
     gotItButton: 'Got It',
   },
   feedback: {
@@ -615,7 +631,7 @@ const es: TranslationDictionary = {
     completedDescription: (category) =>
       `Completaste la partida de ${category} de hoy. Las repeticiones están bloqueadas hasta mañana, pero puedes revisar cada duelo.`,
     readyDescription: (subtitle) =>
-      `${subtitle}. Supera 10 duelos con 10 segundos por carta y acumula tu combo hasta 1,5x.`,
+      `${subtitle}. Supera 10 duelos con 10 segundos por carta y acumula tu combo hasta 1,2x.`,
     chooseCategory: 'Elige categoría',
     playedToday: (completed, total) => `${completed}/${total} jugadas hoy`,
     categoryTabA11y: (category, completed) =>
@@ -686,6 +702,7 @@ const es: TranslationDictionary = {
     wrong: 'Incorrecto',
     openTrackLabel: 'Escuchar',
     openTrackA11y: (title) => `Escuchar ${title}`,
+    popularityLabel: 'Popularidad',
     popularityRevealed: (popularity) => `Popularidad: ${popularity}/100`,
     popularityHidden: 'Popularidad: ???',
     pausePreviewA11y: (title) => `Pausar adelanto de ${title}`,
@@ -726,6 +743,11 @@ const es: TranslationDictionary = {
         label: 'Rango D',
         tagline: 'Buscador de vinilos • Inténtalo mañana',
         shortTitle: 'Buscador de vinilos',
+      },
+      F: {
+        label: 'Rango F',
+        tagline: 'Fuera de las listas • Inténtalo mañana',
+        shortTitle: 'Fuera de las listas',
       },
     },
     headerComplete: (playDate) => `Duelo diario completado • ${playDate}`,
@@ -781,24 +803,26 @@ const es: TranslationDictionary = {
       `Chart Duel • ${playDate}\n${themeTitle}\nPuntuación: ${formattedScore} / 10.000 (${correctCount}/${total})\n${squares}`,
   },
   howToPlay: {
-    title: 'Cómo jugar a Chart Duel',
+    title: 'Cómo jugar',
     closeA11y: 'Cerrar ventana',
-    introBeforeCategories: 'Juega ',
-    introCategoriesBold: '4 categorías diarias',
-    introMiddle: ' (General, Pop, Rap y Rock), cada una con ',
-    introMatchupsBold: '10 duelos de canciones cara a cara',
-    introAfterMatchups: ' clasificadas según su puntuación de popularidad en streaming (0–100).',
-    higherTitle: 'MÁS ALTO (o empate)',
-    higherBody:
-      'Elige MÁS ALTO cuando la popularidad de la Canción B sea mayor o igual que la de la Canción A.',
+    subtitle: 'Dos canciones se enfrentan. Elige si la de abajo tiene más o menos popularidad.',
+    desktopSubtitle:
+      'Dos canciones se enfrentan. Elige si la Retadora (derecha) tiene más o menos popularidad.',
+    higherTitle: 'MÁS ALTO',
+    higherBody: 'La de abajo es más popular',
+    desktopHigherBody: 'La Retadora (derecha) es más popular',
     lowerTitle: 'MÁS BAJO',
-    lowerBody:
-      'Elige MÁS BAJO cuando la popularidad de la Canción B sea estrictamente menor que la de la Canción A.',
-    scoringTitle: 'Velocidad de 10 segundos y combo',
-    scoringBody:
-      'Responde dentro de 10,0s para obtener una mayor bonificación de velocidad. Los aciertos seguidos suben tu combo de 1,0x hasta 1,5x; los fallos o tiempos agotados lo reinician a 0,5x. Puntuación máxima: 10.000.',
-    footerNote:
-      'Una partida oficial por categoría cada día: al completarla, esa categoría se bloquea sin repeticiones y puedes revisar cada carta en cualquier momento. Atajos en escritorio: ↑ / W (MÁS ALTO), ↓ / S (MÁS BAJO) y ← / → para navegar por las cartas completadas.',
+    lowerBody: 'La de abajo es menos popular',
+    desktopLowerBody: 'La Retadora (derecha) es menos popular',
+    tieNote: 'Los empates cuentan como acierto.',
+    speedTitle: 'Temporizador de 10s con multiplicadores',
+    speedBody:
+      'Responde rápido para más puntos. Varios aciertos seguidos aumentan tu multiplicador de combo.',
+    scoreTitle: '10 rondas • Máx. 10.000',
+    scoreBody: 'Haz 10/10 para Rango S en 4 categorías diarias.',
+    dailyTitle: '1 partida al día por categoría',
+    dailyBody: 'Sin repeticiones, pero puedes revisar cada carta.',
+    shortcutsHint: 'Teclas: ↑ / W Más alto • ↓ / S Más bajo • ← / → Revisar',
     gotItButton: 'Entendido',
   },
   feedback: {
@@ -916,7 +940,7 @@ const fr: TranslationDictionary = {
     completedDescription: (category) =>
       `Vous avez terminé le duel ${category} du jour. Les nouvelles parties sont verrouillées jusqu'à demain, mais vous pouvez consulter chaque duel.`,
     readyDescription: (subtitle) =>
-      `${subtitle}. Remportez 10 duels en 10 secondes par carte et montez votre combo jusqu'à 1,5x.`,
+      `${subtitle}. Remportez 10 duels en 10 secondes par carte et montez votre combo jusqu'à 1,2x.`,
     chooseCategory: 'Choisir une catégorie',
     playedToday: (completed, total) => `${completed}/${total} jouées aujourd'hui`,
     categoryTabA11y: (category, completed) =>
@@ -987,6 +1011,7 @@ const fr: TranslationDictionary = {
     wrong: 'Incorrect',
     openTrackLabel: 'Écouter',
     openTrackA11y: (title) => `Écouter ${title}`,
+    popularityLabel: 'Popularité',
     popularityRevealed: (popularity) => `Popularité : ${popularity}/100`,
     popularityHidden: 'Popularité : ???',
     pausePreviewA11y: (title) => `Mettre en pause l'extrait de ${title}`,
@@ -1027,6 +1052,11 @@ const fr: TranslationDictionary = {
         label: 'Rang D',
         tagline: 'Chineur de vinyles • À demain',
         shortTitle: 'Chineur de vinyles',
+      },
+      F: {
+        label: 'Rang F',
+        tagline: 'Hors classement • Retentez demain',
+        shortTitle: 'Hors classement',
       },
     },
     headerComplete: (playDate) => `Duel quotidien terminé • ${playDate}`,
@@ -1082,24 +1112,27 @@ const fr: TranslationDictionary = {
       `Chart Duel • ${playDate}\n${themeTitle}\nScore : ${formattedScore} / 10 000 (${correctCount}/${total})\n${squares}`,
   },
   howToPlay: {
-    title: 'Comment jouer à Chart Duel',
+    title: 'Comment jouer',
     closeA11y: 'Fermer la fenêtre',
-    introBeforeCategories: 'Jouez à ',
-    introCategoriesBold: '4 catégories quotidiennes',
-    introMiddle: ' (Général, Pop, Rap et Rock), chacune composée de ',
-    introMatchupsBold: '10 duels musicaux en tête-à-tête',
-    introAfterMatchups: ' classés selon leur score de popularité en streaming (0–100).',
-    higherTitle: 'PLUS HAUT (ou égalité)',
-    higherBody:
-      'Choisissez PLUS HAUT lorsque la popularité du Titre B est supérieure ou égale à celle du Titre A.',
+    subtitle:
+      'Deux titres s’affrontent. Choisissez si celui du bas est plus ou moins populaire.',
+    desktopSubtitle:
+      'Deux titres s’affrontent. Choisissez si le Challenger (à droite) est plus ou moins populaire.',
+    higherTitle: 'PLUS HAUT',
+    higherBody: 'Le titre du bas est plus populaire',
+    desktopHigherBody: 'Le Challenger (à droite) est plus populaire',
     lowerTitle: 'PLUS BAS',
-    lowerBody:
-      'Choisissez PLUS BAS lorsque la popularité du Titre B est strictement inférieure à celle du Titre A.',
-    scoringTitle: 'Score de vitesse (10 s) et combo',
-    scoringBody:
-      "Répondez en moins de 10,0s pour un bonus de vitesse plus élevé. Les bonnes réponses d'affilée augmentent votre combo de 1,0x à 1,5x ; une erreur ou un temps écoulé le réinitialise à 0,5x. Score max : 10 000.",
-    footerNote:
-      'Une partie officielle par catégorie chaque jour : une fois terminée, la catégorie est verrouillée sans nouvelle tentative et vous pouvez consulter chaque carte à tout moment. Raccourcis clavier : ↑ / W / Z (PLUS HAUT), ↓ / S (PLUS BAS) et ← / → pour parcourir les cartes terminées.',
+    lowerBody: 'Le titre du bas est moins populaire',
+    desktopLowerBody: 'Le Challenger (à droite) est moins populaire',
+    tieNote: 'Les égalités comptent toujours.',
+    speedTitle: 'Chrono de 10 s avec multiplicateurs',
+    speedBody:
+      'Répondez vite pour plus de points. Les bonnes réponses d’affilée augmentent votre multiplicateur de combo.',
+    scoreTitle: '10 manches • Max 10 000',
+    scoreBody: 'Faites 10/10 pour le Rang S dans 4 catégories quotidiennes.',
+    dailyTitle: '1 partie par jour et catégorie',
+    dailyBody: 'Pas de reprise, mais chaque carte reste consultable.',
+    shortcutsHint: 'Touches : ↑ / W / Z Plus haut • ↓ / S Plus bas • ← / → Revoir',
     gotItButton: 'Compris',
   },
   feedback: {

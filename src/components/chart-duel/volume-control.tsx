@@ -12,6 +12,7 @@ import {
 import { Volume1, Volume2, VolumeX } from 'lucide-react-native';
 
 import { useI18n } from '@/i18n';
+import { scalePx, useViewport } from '../../../hooks/useViewport';
 
 interface VolumeControlProps {
   volume: number;
@@ -62,6 +63,7 @@ export function VolumeControl({
   onToggleMute,
 }: VolumeControlProps) {
   const { t } = useI18n();
+  const { isDesktop, width, scale } = useViewport();
   const [isOpen, setIsOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [trackWidth, setTrackWidth] = useState(DEFAULT_TRACK_WIDTH);
@@ -215,6 +217,88 @@ export function VolumeControl({
   );
   const fillWidth = isEffectivelyMuted ? 0 : thumbLeft + THUMB_SIZE / 2;
 
+  // On desktop viewports >= 960px wide, render an always-accessible inline volume slider pill
+  if (isDesktop && width >= 960) {
+    const barHeight = scalePx(44, scale, 40, 52);
+    const sliderWidth = scalePx(124, scale, 108, 152);
+    const iconSize = scalePx(18, scale, 16, 21);
+
+    return (
+      <View
+        ref={containerRef}
+        style={{ height: barHeight }}
+        className="flex-row items-center gap-2.5 rounded-xl border border-[#1E293B] bg-[#111827] px-2.5">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            isEffectivelyMuted ? t.volumeControl.unmuteA11y : t.volumeControl.muteA11y
+          }
+          onPress={onToggleMute}
+          style={{
+            height: scalePx(32, scale, 28, 38),
+            width: scalePx(32, scale, 28, 38),
+          }}
+          className="items-center justify-center rounded-lg border border-[#1E293B] bg-[#090D16] hover:bg-[#1E293B]">
+          {renderVolumeIcon(volumePercent, iconSize)}
+        </Pressable>
+
+        <View
+          ref={trackRef}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={t.volumeControl.sliderA11y}
+          accessibilityValue={{ min: 0, max: 100, now: volumePercent }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={handleAccessibilityAction}
+          onLayout={handleTrackLayout}
+          onStartShouldSetResponder={() => true}
+          onMoveShouldSetResponder={() => true}
+          onResponderTerminationRequest={() => false}
+          onResponderGrant={handleResponderGrant}
+          onResponderMove={handleResponderMove}
+          onResponderRelease={handleResponderEnd}
+          onResponderTerminate={handleResponderEnd}
+          style={[webTrackInteractionStyle, { width: sliderWidth }]}
+          className="h-8 justify-center">
+          <View
+            pointerEvents="none"
+            className="h-2 w-full overflow-hidden rounded-full bg-[#1E293B]">
+            <View
+              className={`h-full rounded-full ${
+                isEffectivelyMuted ? 'bg-slate-500' : 'bg-[#22C55E]'
+              }`}
+              style={{ width: fillWidth }}
+            />
+          </View>
+
+          <View
+            pointerEvents="none"
+            style={{
+              left: thumbLeft,
+              transform: [{ scale: isDragging ? 1.15 : 1 }],
+            }}
+            className={`absolute h-4 w-4 rounded-full border-2 border-[#090D16] ${
+              isEffectivelyMuted ? 'bg-slate-400' : 'bg-[#4ADE80]'
+            }`}
+          />
+        </View>
+
+        <Text
+          style={{
+            fontSize: scalePx(13, scale, 12, 15),
+            minWidth: scalePx(44, scale, 40, 52),
+            paddingRight: 2,
+            fontVariant: ['tabular-nums'],
+          }}
+          className={`text-right font-mono font-extrabold ${
+            isEffectivelyMuted ? 'text-slate-400' : 'text-emerald-300'
+          }`}>
+          {volumePercent}%
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <View ref={containerRef} className="relative z-50">
       <Pressable
@@ -226,6 +310,14 @@ export function VolumeControl({
         }
         accessibilityState={{ expanded: isOpen }}
         onPress={() => setIsOpen((prev) => !prev)}
+        style={
+          isDesktop
+            ? {
+                height: scalePx(44, scale, 40, 48),
+                width: scalePx(44, scale, 40, 48),
+              }
+            : undefined
+        }
         className={`relative h-9 w-9 items-center justify-center rounded-xl border ${
           isOpen
             ? 'border-emerald-400/50 bg-[#1E293B]'

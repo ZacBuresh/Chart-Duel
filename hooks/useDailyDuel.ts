@@ -7,6 +7,15 @@ import {
   trackDailyDuelStarted,
 } from '../services/monitoring';
 import {
+  calculateCardScore,
+  CARD_DURATION_MS,
+  COMBO_STEP,
+  INITIAL_COMBO,
+  MAX_COMBO,
+  MAX_SCORE,
+  MIN_COMBO,
+} from '../services/scoring';
+import {
   loadAllDailyDuelStates,
   loadDailyDuelState,
   saveDailyDuelState,
@@ -28,15 +37,17 @@ import {
 export type { DuelGuess };
 export type DuelStatus = 'idle' | 'playing' | 'feedback' | 'completed';
 
-export const CARD_DURATION_MS = 10000;
+export {
+  CARD_DURATION_MS,
+  COMBO_STEP,
+  INITIAL_COMBO,
+  MAX_COMBO,
+  MAX_SCORE,
+  MIN_COMBO,
+};
 export const DANGER_TIME_MS = 3000;
 export const TIMER_TICK_MS = 50;
 export const FEEDBACK_DURATION_MS = 400;
-export const MAX_SCORE = 10000;
-export const INITIAL_COMBO = 1.0;
-export const MIN_COMBO = 0.5;
-export const MAX_COMBO = 1.5;
-export const COMBO_STEP = 0.25;
 
 export interface FeedbackSnapshot {
   cardIndex: number;
@@ -272,28 +283,24 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
       const clampedRemaining = Math.max(0, Math.min(CARD_DURATION_MS, remainingMsRef.current));
       const elapsedMs =
         guess === 'TIMEOUT' ? CARD_DURATION_MS : Math.max(0, CARD_DURATION_MS - clampedRemaining);
-      const speedFactor = 0.5 + 0.5 * (clampedRemaining / CARD_DURATION_MS);
       const isEqualPopularity =
         currentMatchup.track_b.popularity === currentMatchup.track_a.popularity;
       const isCorrect =
         guess !== 'TIMEOUT' &&
         (guess === currentMatchup.correct_direction || isEqualPopularity);
 
-      let pointsAwarded = 0;
-      let nextScore = scoreRef.current;
-      let nextCombo = comboRef.current;
-      let outcome: DuelOutcome;
-
-      if (isCorrect) {
-        pointsAwarded = Math.round(1000 * speedFactor * comboRef.current);
-        nextScore = Math.min(MAX_SCORE, scoreRef.current + pointsAwarded);
-        nextCombo = Math.min(MAX_COMBO, comboRef.current + COMBO_STEP);
-        outcome = 'correct';
-      } else {
-        pointsAwarded = 0;
-        nextCombo = MIN_COMBO;
-        outcome = guess === 'TIMEOUT' ? 'timeout' : 'wrong';
-      }
+      const { pointsAwarded, nextScore, nextCombo } = calculateCardScore({
+        isCorrect,
+        remainingMs: clampedRemaining,
+        comboMultiplier: comboRef.current,
+        currentScore: scoreRef.current,
+        totalCards: matchups.length,
+      });
+      const outcome: DuelOutcome = isCorrect
+        ? 'correct'
+        : guess === 'TIMEOUT'
+          ? 'timeout'
+          : 'wrong';
 
       const nextResults = [...resultsRef.current, outcome];
       const nextGuesses = [...guessesRef.current, guess];
