@@ -345,6 +345,61 @@ async function fetchLiveCatalogPool(
   return collected;
 }
 
+const DECK_TRACK_COUNT = 11;
+const MAX_CANDIDATES_TO_ENRICH = 40;
+
+function interleaveByPopularity<T>(items: readonly T[], getPopularity: (item: T) => number): T[] {
+  const buckets = new Map<number, T[]>();
+  for (const item of items) {
+    const pop = getPopularity(item);
+    const list = buckets.get(pop);
+    if (list) {
+      list.push(item);
+    } else {
+      buckets.set(pop, [item]);
+    }
+  }
+
+  const queues = Array.from(buckets.values());
+  const interleaved: T[] = [];
+  let layer = 0;
+  let added = true;
+  while (added) {
+    added = false;
+    for (const queue of queues) {
+      if (layer < queue.length) {
+        interleaved.push(queue[layer]);
+        added = true;
+      }
+    }
+    layer += 1;
+  }
+  return interleaved;
+}
+
+function countFeasibleDeckTracks(
+  tracks: readonly Track[],
+  deckTrackCount = DECK_TRACK_COUNT
+): number {
+  const maxPerPopularity = Math.ceil(deckTrackCount / 2);
+  const counts = new Map<number, number>();
+  let usable = 0;
+  for (const track of tracks) {
+    const current = counts.get(track.popularity) ?? 0;
+    if (current < maxPerPopularity) {
+      counts.set(track.popularity, current + 1);
+      usable += 1;
+    }
+  }
+  return usable;
+}
+
+function hasAdjacentEqualPopularity(
+  matchups: readonly { track_a?: { popularity?: number }; track_b?: { popularity?: number } }[]
+): boolean {
+  return matchups.some((m) => m?.track_a?.popularity === m?.track_b?.popularity);
+}
+
 function dedupeCandidates(items: DeezerTrackRaw[], rng: () => number): DeezerTrackRaw[] {
   const sortedPool = shuffle(items, rng);
   const seenTitles = new Set<string>();
@@ -372,7 +427,10 @@ function dedupeCandidates(items: DeezerTrackRaw[], rng: () => number): DeezerTra
     }
   }
 
-  return [...highQuality, ...others];
+  return [
+    ...interleaveByPopularity(highQuality, (item) => calibrateDeezerRank(item.rank ?? 0)),
+    ...interleaveByPopularity(others, (item) => calibrateDeezerRank(item.rank ?? 0)),
+  ];
 }
 
 async function enrichCandidateTrack(
@@ -463,24 +521,90 @@ async function enrichCandidateTrack(
   };
 }
 
-function orderTracksForVariedMatchups(tracks: Track[], rng: () => number): Track[] {
-  const withPreview = shuffle(tracks.filter((t) => Boolean(t.preview_url)), rng);
-  const withoutPreview = shuffle(tracks.filter((t) => !t.preview_url), rng);
-  const selected = [...withPreview, ...withoutPreview].slice(0, 11);
+function orderTracksForVariedMatchups(
+  tracks: readonly Track[],
+  rng: () => number,
+  deckTrackCount = DECK_TRACK_COUNT
+): Track[] {
+  const withPreview = interleaveByPopularity(
+    shuffle(tracks.filter((t) => Boolean(t.preview_url)), rng),
+    (t) => t.popularity
+  );
+  const withoutPreview = interleaveByPopularity(
+    shuffle(tracks.filter((t) => !t.preview_url), rng),
+    (t) => t.popularity
+  );
+
+  const maxPerPopularity = Math.ceil(deckTrackCount / 2);
+  const selected: Track[] = [];
+  const selectedCounts = new Map<number, number>();
+  for (const track of [...withPreview, ...withoutPreview]) {
+    const count = selectedCounts.get(track.popularity) ?? 0;
+    if (count >= maxPerPopularity) continue;
+    selected.push(track);
+    selectedCounts.set(track.popularity, count + 1);
+    if (selected.length >= deckTrackCount) break;
+  }
+
+  if (selected.length < deckTrackCount) {
+    throw new Error(
+      `Unable to select ${deckTrackCount} tracks with distinct adjacent popularity ratings.`
+    );
+  }
 
   const ordered: Track[] = [];
-  const remaining = [...selected];
-  while (remaining.length > 0) {
-    if (ordered.length === 0) {
-      ordered.push(remaining.shift()!);
-      continue;
-    }
-    const prevPop = ordered[ordered.length - 1].popularity;
-    const distinctIdx = remaining.findIndex((t) => Math.abs(t.popularity - prevPop) >= 2);
-    const fallbackIdx = remaining.findIndex((t) => t.popularity !== prevPop);
-    const nextIdx = distinctIdx >= 0 ? distinctIdx : fallbackIdx >= 0 ? fallbackIdx : 0;
-    ordered.push(remaining.splice(nextIdx, 1)[0]);
+  const remaining = shuffle(selected, rng);
+  const counts = new Map<number, number>();
+  for (const track of remaining) {
+    counts.set(track.popularity, (counts.get(track.popularity) ?? 0) + 1);
   }
+
+  while (remaining.length > 0) {
+    const prevPop = ordered.length > 0 ? ordered[ordered.length - 1].popularity : null;
+    const halfFloor = Math.floor(remaining.length / 2);
+
+    let forcedPop: number | null = null;
+    for (const [pop, count] of counts.entries()) {
+      if (count > halfFloor) {
+        forcedPop = pop;
+        break;
+      }
+    }
+
+    let nextIdx = -1;
+    if (forcedPop !== null) {
+      if (forcedPop === prevPop) {
+        throw new Error('Cannot order tracks without adjacent equal popularity ratings.');
+      }
+      nextIdx = remaining.findIndex((t) => t.popularity === forcedPop);
+    } else if (prevPop === null) {
+      nextIdx = 0;
+    } else {
+      const distinctIdx = remaining.findIndex((t) => Math.abs(t.popularity - prevPop) >= 2);
+      const nonEqualIdx = remaining.findIndex((t) => t.popularity !== prevPop);
+      nextIdx = distinctIdx >= 0 ? distinctIdx : nonEqualIdx;
+    }
+
+    if (nextIdx < 0) {
+      throw new Error('Cannot order tracks without adjacent equal popularity ratings.');
+    }
+
+    const [chosen] = remaining.splice(nextIdx, 1);
+    const nextCount = (counts.get(chosen.popularity) ?? 1) - 1;
+    if (nextCount <= 0) {
+      counts.delete(chosen.popularity);
+    } else {
+      counts.set(chosen.popularity, nextCount);
+    }
+    ordered.push(chosen);
+  }
+
+  for (let i = 0; i < ordered.length - 1; i++) {
+    if (ordered[i].popularity === ordered[i + 1].popularity) {
+      throw new Error('Ordered deck violated non-adjacent popularity invariant.');
+    }
+  }
+
   return ordered;
 }
 
@@ -541,11 +665,16 @@ Deno.serve(async (req) => {
         if (!forceOverwrite) {
           const { data: existing } = await supabase
             .from('daily_clashes')
-            .select('id')
+            .select('id, matchups')
             .eq('play_date', playDate)
             .eq('category', cat.id)
             .maybeSingle();
-          if (existing?.id) {
+          if (
+            existing?.id &&
+            Array.isArray(existing.matchups) &&
+            existing.matchups.length >= 10 &&
+            !hasAdjacentEqualPopularity(existing.matchups)
+          ) {
             skipped.push(key);
             continue;
           }
@@ -553,17 +682,19 @@ Deno.serve(async (req) => {
 
         const rng = createRng(`${playDate}:${cat.id}:v2`);
         const catalogPool = await fetchLiveCatalogPool(cat.id, rng);
-        const candidates = dedupeCandidates(catalogPool, rng).slice(0, 14);
+        const candidates = dedupeCandidates(catalogPool, rng).slice(0, MAX_CANDIDATES_TO_ENRICH);
 
         const validTracks: Track[] = [];
         for (const candidate of candidates) {
-          if (validTracks.length >= 11) break;
+          if (countFeasibleDeckTracks(validTracks, DECK_TRACK_COUNT) >= DECK_TRACK_COUNT) break;
           const enriched = await enrichCandidateTrack(candidate, spotifyToken);
           if (enriched) validTracks.push(enriched);
         }
 
-        if (validTracks.length < 11) {
-          errors.push(`${key}: only assembled ${validTracks.length} valid tracks`);
+        if (countFeasibleDeckTracks(validTracks, DECK_TRACK_COUNT) < DECK_TRACK_COUNT) {
+          errors.push(
+            `${key}: only assembled ${countFeasibleDeckTracks(validTracks, DECK_TRACK_COUNT)} distinct-adjacent tracks`
+          );
           continue;
         }
 
@@ -572,11 +703,14 @@ Deno.serve(async (req) => {
         for (let i = 0; i < ordered.length - 1; i++) {
           const a = ordered[i];
           const b = ordered[i + 1];
+          if (a.popularity === b.popularity) {
+            throw new Error(`${key}: adjacent tracks share popularity ${a.popularity}`);
+          }
           matchups.push({
             card_index: i,
             track_a: a,
             track_b: b,
-            correct_direction: b.popularity >= a.popularity ? 'UP' : 'DOWN',
+            correct_direction: b.popularity > a.popularity ? 'UP' : 'DOWN',
           });
         }
 

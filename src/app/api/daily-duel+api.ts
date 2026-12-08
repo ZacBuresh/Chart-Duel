@@ -1,12 +1,19 @@
 import { createClient } from '@supabase/supabase-js';
 
-import { generateDailyClash } from '../../../services/musicPipeline';
+import {
+  fetchFreshDeezerPreview,
+  generateDailyClash,
+  lookupItunesPreviewUrl,
+} from '../../../services/musicPipeline';
 import { captureServerException, logServerEvent } from '../../../services/serverMonitoring';
 import {
   getLocalIsoDate,
+  hasAdjacentEqualPopularity,
+  isExpiredDeezerPreviewUrl,
   normalizeSupabaseUrl,
   parseDuelCategory,
   type DailyClash,
+  type Track,
 } from '../../../services/types';
 
 interface CachedDeck {
@@ -66,6 +73,74 @@ function getServiceSupabase() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
+async function refreshExpiredClashPreviews(clash: DailyClash): Promise<DailyClash> {
+  const expiredTracks = new Map<string, Track>();
+  for (const matchup of clash.matchups) {
+    for (const track of [matchup.track_a, matchup.track_b]) {
+      if (
+        !expiredTracks.has(track.id) &&
+        isExpiredDeezerPreviewUrl(track.preview_url, 120_000)
+      ) {
+        expiredTracks.set(track.id, track);
+      }
+    }
+  }
+
+  if (expiredTracks.size === 0) {
+    return clash;
+  }
+
+  const freshUrls = new Map<string, string>();
+  const refreshAll = Promise.all(
+    Array.from(expiredTracks.values()).map(async (track) => {
+      try {
+        let freshUrl: string | null = null;
+        if (typeof track.deezer_id === 'number' && track.deezer_id > 0) {
+          freshUrl = await fetchFreshDeezerPreview(track.deezer_id);
+        }
+        if (!freshUrl && track.title && track.artist) {
+          freshUrl = await lookupItunesPreviewUrl(track.title, track.artist);
+        }
+        if (freshUrl) {
+          freshUrls.set(track.id, freshUrl);
+        }
+      } catch {
+        // Keep original URL so client-side retry can attempt recovery later
+      }
+    })
+  );
+
+  await Promise.race([
+    refreshAll,
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, 3500);
+    }),
+  ]);
+
+  if (freshUrls.size === 0) {
+    return clash;
+  }
+
+  const applyFreshUrl = (track: Track): Track => {
+    const freshUrl = freshUrls.get(track.id);
+    if (!freshUrl) return track;
+    return {
+      ...track,
+      preview_url: freshUrl,
+      preview_source: /itunes\.apple\.com|mzstatic\.com/i.test(freshUrl) ? 'itunes' : 'deezer',
+    };
+  };
+
+  return {
+    ...clash,
+    matchups: clash.matchups.map((matchup) => ({
+      ...matchup,
+      track_a: applyFreshUrl(matchup.track_a),
+      track_b: applyFreshUrl(matchup.track_b),
+    })),
+  };
+}
+
 export async function GET(request: Request): Promise<Response> {
   const startedAt = Date.now();
   try {
@@ -98,8 +173,16 @@ export async function GET(request: Request): Promise<Response> {
     if (!forceRefresh) {
       const cached = getMemoryCache(cacheKey);
       if (cached) {
+        const refreshedClash = await refreshExpiredClashPreviews(cached.clash);
+        if (refreshedClash !== cached.clash) {
+          setMemoryCache(cacheKey, {
+            clash: refreshedClash,
+            pipeline: cached.pipeline,
+            cachedAt: Date.now(),
+          });
+        }
         return Response.json(
-          { clash: cached.clash, pipeline: cached.pipeline, cached: true },
+          { clash: refreshedClash, pipeline: cached.pipeline, cached: true },
           { headers: { 'Cache-Control': CACHE_CONTROL_HEADER } }
         );
       }
@@ -126,12 +209,14 @@ export async function GET(request: Request): Promise<Response> {
         if (
           existingRow &&
           Array.isArray(existingRow.matchups) &&
-          existingRow.matchups.length >= 10
+          existingRow.matchups.length >= 10 &&
+          !hasAdjacentEqualPopularity(existingRow.matchups)
         ) {
-          const clash: DailyClash = {
+          const baseClash: DailyClash = {
             ...(existingRow as DailyClash),
             category: parseDuelCategory(existingRow.category),
           };
+          const clash = await refreshExpiredClashPreviews(baseClash);
           setMemoryCache(cacheKey, { clash, pipeline: 'supabase', cachedAt: Date.now() });
           return Response.json(
             { clash, pipeline: 'supabase', cached: true },

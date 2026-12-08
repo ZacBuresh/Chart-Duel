@@ -1,30 +1,35 @@
-import { fetchFreshDeezerPreview } from '../../../services/musicPipeline';
+import { fetchFreshDeezerPreview, lookupItunesPreviewUrl } from '../../../services/musicPipeline';
 import { captureServerException } from '../../../services/serverMonitoring';
+import { isExpiredDeezerPreviewUrl } from '../../../services/types';
 
 interface CachedPreview {
   previewUrl: string;
   cachedAt: number;
 }
 
-const PREVIEW_TTL_MS = 10 * 60 * 1000; // 10 minutes (well inside Deezer hdnea lifetime)
+const PREVIEW_TTL_MS = 8 * 60 * 1000; // 8 minutes (well inside Deezer hdnea lifetime)
 const MAX_PREVIEW_CACHE = 200;
-const previewCache = new Map<number, CachedPreview>();
+const CACHE_CONTROL_HEADER = 'public, max-age=60, s-maxage=120';
+const previewCache = new Map<string, CachedPreview>();
 
-function getCachedPreview(deezerId: number): string | null {
-  const entry = previewCache.get(deezerId);
+function getCachedPreview(cacheKey: string): string | null {
+  const entry = previewCache.get(cacheKey);
   if (!entry) return null;
-  if (Date.now() - entry.cachedAt > PREVIEW_TTL_MS) {
-    previewCache.delete(deezerId);
+  if (
+    Date.now() - entry.cachedAt > PREVIEW_TTL_MS ||
+    isExpiredDeezerPreviewUrl(entry.previewUrl, 120_000)
+  ) {
+    previewCache.delete(cacheKey);
     return null;
   }
   return entry.previewUrl;
 }
 
-function setCachedPreview(deezerId: number, previewUrl: string): void {
-  if (previewCache.has(deezerId)) {
-    previewCache.delete(deezerId);
+function setCachedPreview(cacheKey: string, previewUrl: string): void {
+  if (previewCache.has(cacheKey)) {
+    previewCache.delete(cacheKey);
   }
-  previewCache.set(deezerId, { previewUrl, cachedAt: Date.now() });
+  previewCache.set(cacheKey, { previewUrl, cachedAt: Date.now() });
   while (previewCache.size > MAX_PREVIEW_CACHE) {
     const oldest = previewCache.keys().next().value;
     if (oldest === undefined) break;
@@ -36,28 +41,47 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const url = new URL(request.url);
     const rawId = url.searchParams.get('deezerId')?.trim() ?? '';
-    if (!/^\d{1,15}$/.test(rawId)) {
-      return Response.json({ error: 'Invalid deezerId parameter.' }, { status: 400 });
-    }
-    const deezerId = Number(rawId);
+    const title = url.searchParams.get('title')?.trim().slice(0, 160) ?? '';
+    const artist = url.searchParams.get('artist')?.trim().slice(0, 160) ?? '';
 
-    const cached = getCachedPreview(deezerId);
-    if (cached) {
+    const hasValidDeezerId = /^\d{1,15}$/.test(rawId);
+    const deezerId = hasValidDeezerId ? Number(rawId) : null;
+
+    if (!deezerId && (!title || !artist)) {
       return Response.json(
-        { previewUrl: cached, cached: true },
-        { headers: { 'Cache-Control': 'public, max-age=120, s-maxage=300' } }
+        { error: 'Provide a valid deezerId or both title and artist.' },
+        { status: 400 }
       );
     }
 
-    const previewUrl = await fetchFreshDeezerPreview(deezerId);
+    const cacheKey = deezerId
+      ? `dz:${deezerId}`
+      : `meta:${title.toLowerCase()}::${artist.toLowerCase()}`;
+
+    const cached = getCachedPreview(cacheKey);
+    if (cached) {
+      return Response.json(
+        { previewUrl: cached, cached: true },
+        { headers: { 'Cache-Control': CACHE_CONTROL_HEADER } }
+      );
+    }
+
+    let previewUrl: string | null = null;
+    if (deezerId) {
+      previewUrl = await fetchFreshDeezerPreview(deezerId);
+    }
+    if (!previewUrl && title && artist) {
+      previewUrl = await lookupItunesPreviewUrl(title, artist);
+    }
+
     if (!previewUrl) {
       return Response.json({ error: 'Audio preview unavailable.' }, { status: 404 });
     }
 
-    setCachedPreview(deezerId, previewUrl);
+    setCachedPreview(cacheKey, previewUrl);
     return Response.json(
       { previewUrl, cached: false },
-      { headers: { 'Cache-Control': 'public, max-age=120, s-maxage=300' } }
+      { headers: { 'Cache-Control': CACHE_CONTROL_HEADER } }
     );
   } catch (error) {
     await captureServerException(error, {

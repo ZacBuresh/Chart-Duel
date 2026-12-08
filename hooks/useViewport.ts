@@ -11,6 +11,7 @@ export interface ViewportMetrics {
   isDesktop: boolean;
   isWideDesktop: boolean;
   isCompactDesktopHeight: boolean;
+  isReady: boolean;
   scale: number;
   stageMaxWidth: number;
   duelCardWidth: number;
@@ -27,7 +28,11 @@ export function scalePx(base: number, scale: number, min?: number, max?: number)
   return Math.max(lower, Math.min(upper, scaled));
 }
 
-function computeViewportMetrics(width: number, height: number): ViewportMetrics {
+function computeViewportMetrics(
+  width: number,
+  height: number,
+  isReady = true
+): ViewportMetrics {
   const safeWidth = Number.isFinite(width) && width > 0 ? Math.round(width) : 390;
   const safeHeight = Number.isFinite(height) && height > 0 ? Math.round(height) : 844;
   const aspectRatio = safeWidth / safeHeight;
@@ -63,13 +68,14 @@ function computeViewportMetrics(width: number, height: number): ViewportMetrics 
     isDesktop,
     isWideDesktop,
     isCompactDesktopHeight,
+    isReady,
     scale,
     stageMaxWidth,
     duelCardWidth,
   };
 }
 
-const SERVER_SNAPSHOT: ViewportMetrics = computeViewportMetrics(390, 844);
+const SERVER_SNAPSHOT: ViewportMetrics = computeViewportMetrics(390, 844, false);
 
 interface ViewportStore {
   snapshot: ViewportMetrics;
@@ -108,7 +114,7 @@ function getViewportStore(): ViewportStore {
   const initial =
     Platform.OS === 'web' && typeof window === 'undefined'
       ? SERVER_SNAPSHOT
-      : computeViewportMetrics(readLiveDimensions().width, readLiveDimensions().height);
+      : computeViewportMetrics(readLiveDimensions().width, readLiveDimensions().height, true);
 
   const created: ViewportStore = {
     snapshot: initial,
@@ -121,8 +127,12 @@ function getViewportStore(): ViewportStore {
 function getClientSnapshot(): ViewportMetrics {
   const store = getViewportStore();
   const live = readLiveDimensions();
-  if (live.width !== store.snapshot.width || live.height !== store.snapshot.height) {
-    store.snapshot = computeViewportMetrics(live.width, live.height);
+  if (
+    !store.snapshot.isReady ||
+    live.width !== store.snapshot.width ||
+    live.height !== store.snapshot.height
+  ) {
+    store.snapshot = computeViewportMetrics(live.width, live.height, true);
   }
   return store.snapshot;
 }
@@ -137,8 +147,12 @@ function subscribeToViewport(listener: () => void): () => void {
 
   const handleChange = () => {
     const live = readLiveDimensions();
-    if (live.width !== store.snapshot.width || live.height !== store.snapshot.height) {
-      store.snapshot = computeViewportMetrics(live.width, live.height);
+    if (
+      !store.snapshot.isReady ||
+      live.width !== store.snapshot.width ||
+      live.height !== store.snapshot.height
+    ) {
+      store.snapshot = computeViewportMetrics(live.width, live.height, true);
       for (const cb of store.listeners) {
         cb();
       }

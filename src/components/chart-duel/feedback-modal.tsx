@@ -27,6 +27,7 @@ import {
 
 import { useI18n } from '@/i18n';
 import { scalePx, useViewport } from '../../../hooks/useViewport';
+import { copyTextToClipboard } from '../../../services/clipboard';
 import {
   buildFeedbackMailtoUrl,
   getFeedbackEmail,
@@ -141,14 +142,12 @@ function FeedbackModalBody({
 
   const handleCopyEmail = async () => {
     if (!feedbackEmail) return;
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(feedbackEmail);
-        setCopiedEmail(true);
-        setTimeout(() => setCopiedEmail(false), 2000);
-      } catch {
-        setErrorText(t.feedback.errorOpenEmailApp(feedbackEmail));
-      }
+    const copiedOk = await copyTextToClipboard(feedbackEmail);
+    if (copiedOk) {
+      setCopiedEmail(true);
+      setTimeout(() => setCopiedEmail(false), 2000);
+    } else {
+      setErrorText(t.feedback.errorOpenEmailApp(feedbackEmail));
     }
   };
 

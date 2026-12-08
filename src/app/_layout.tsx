@@ -1,12 +1,16 @@
 import '../global.css';
 
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import { Slot, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Sentry from '@sentry/react-native';
 
 import { CrashFallback } from '@/components/chart-duel/crash-fallback';
+import {
+  StaleChunkErrorBoundary,
+  tryRecoverStaleChunk,
+} from '@/components/chart-duel/stale-chunk-boundary';
 import { LanguageProvider } from '@/i18n';
 import { useViewport } from '../../hooks/useViewport';
 import { initMonitoring } from '../../services/monitoring';
@@ -56,9 +60,13 @@ const webDesktopShellStyle: ViewStyle | undefined =
       } as unknown as ViewStyle)
     : undefined;
 
+const useIsomorphicLayoutEffect =
+  Platform.OS === 'web' && typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 function RootLayout() {
-  const { isDesktop, height: viewportHeight } = useViewport();
+  const { isDesktop, isReady, height: viewportHeight } = useViewport();
   const pathname = usePathname();
+  const ssrMobileClass = Platform.OS === 'web' && !isReady ? 'cd-ssr-mobile' : '';
 
   // Reset document scroll position when navigating between routes on mobile web.
   useEffect(() => {
@@ -69,17 +77,42 @@ function RootLayout() {
 
   // Sync --app-height to the true visible viewport (above bottom address/search bars
   // on Edge Android, Chrome, and Safari) using the shared viewport store.
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined' || viewportHeight <= 0) {
+  useIsomorphicLayoutEffect(() => {
+    if (
+      Platform.OS !== 'web' ||
+      typeof document === 'undefined' ||
+      !isReady ||
+      viewportHeight <= 0
+    ) {
       return;
     }
     document.documentElement.style.setProperty('--app-height', `${Math.round(viewportHeight)}px`);
-  }, [viewportHeight]);
+  }, [isReady, viewportHeight]);
+
+  // Recover seamlessly if an overnight tab triggers a stale-chunk rejection outside render
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') {
+      return;
+    }
+
+    const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (tryRecoverStaleChunk(event.reason)) {
+        event.preventDefault();
+      }
+    };
+
+    window.addEventListener('unhandledrejection', handleUnhandledRejection);
+    return () => {
+      window.removeEventListener('unhandledrejection', handleUnhandledRejection);
+    };
+  }, []);
 
   return (
     <LanguageProvider>
       <View
-        className="flex-1 w-full bg-[#090D16]"
+        className={
+          ssrMobileClass ? `flex-1 w-full bg-[#090D16] ${ssrMobileClass}` : 'flex-1 w-full bg-[#090D16]'
+        }
         style={isDesktop ? webDesktopViewportStyle : webMobileViewportStyle}>
         <View
           className={
@@ -93,16 +126,18 @@ function RootLayout() {
             fallback={({ eventId, resetError }) => (
               <CrashFallback eventId={eventId} resetError={resetError} />
             )}>
-            {Platform.OS === 'web' ? (
-              <Slot />
-            ) : (
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: '#090D16' },
-                }}
-              />
-            )}
+            <StaleChunkErrorBoundary>
+              {Platform.OS === 'web' ? (
+                <Slot />
+              ) : (
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: '#090D16' },
+                  }}
+                />
+              )}
+            </StaleChunkErrorBoundary>
           </Sentry.ErrorBoundary>
         </View>
       </View>

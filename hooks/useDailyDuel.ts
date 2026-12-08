@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 
 import {
@@ -47,7 +48,7 @@ export {
 };
 export const DANGER_TIME_MS = 3000;
 export const TIMER_TICK_MS = 50;
-export const FEEDBACK_DURATION_MS = 400;
+export const FEEDBACK_DURATION_MS = 900;
 
 export interface FeedbackSnapshot {
   cardIndex: number;
@@ -89,7 +90,7 @@ function inferGuessFromOutcome(matchup: Matchup, outcome: DuelOutcome): DuelGues
 }
 
 export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDailyDuelReturn {
-  const todayDate = useMemo(() => getLocalIsoDate(), []);
+  const [todayDate, setTodayDate] = useState<string>(() => getLocalIsoDate());
 
   const [clash, setClash] = useState<DailyClash | null>(null);
   const [dataSource, setDataSource] = useState<DailyClashSource>('spotify-hybrid');
@@ -98,7 +99,7 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
   const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
-  const targetHydrationKey = `${category}:${reloadNonce}`;
+  const targetHydrationKey = `${todayDate}:${category}:${reloadNonce}`;
   const isHydrated = hydratedKey === targetHydrationKey;
 
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
@@ -128,19 +129,35 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
   const feedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittingRef = useRef(false);
 
-  statusRef.current = status;
-  currentCardIndexRef.current = currentCardIndex;
-  scoreRef.current = score;
-  comboRef.current = comboMultiplier;
-  resultsRef.current = results;
-  guessesRef.current = guesses;
-  pointsByCardRef.current = pointsByCard;
-  answerTimesRef.current = answerTimesMs;
-  remainingMsRef.current = remainingMs;
-  matchupsRef.current = clash?.matchups ?? [];
-  playDateRef.current = todayDate;
-  categoryRef.current = category;
-  dataSourceRef.current = dataSource;
+  useEffect(() => {
+    statusRef.current = status;
+    currentCardIndexRef.current = currentCardIndex;
+    scoreRef.current = score;
+    comboRef.current = comboMultiplier;
+    resultsRef.current = results;
+    guessesRef.current = guesses;
+    pointsByCardRef.current = pointsByCard;
+    answerTimesRef.current = answerTimesMs;
+    remainingMsRef.current = remainingMs;
+    matchupsRef.current = clash?.matchups ?? [];
+    playDateRef.current = todayDate;
+    categoryRef.current = category;
+    dataSourceRef.current = dataSource;
+  }, [
+    answerTimesMs,
+    category,
+    clash?.matchups,
+    comboMultiplier,
+    currentCardIndex,
+    dataSource,
+    guesses,
+    pointsByCard,
+    remainingMs,
+    results,
+    score,
+    status,
+    todayDate,
+  ]);
 
   const clearFeedbackTimeout = useCallback(() => {
     if (feedbackTimeoutRef.current !== null) {
@@ -148,6 +165,46 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
       feedbackTimeoutRef.current = null;
     }
   }, []);
+
+  // Roll over cleanly to the new day's deck if the user resumes an open tab after midnight
+  useEffect(() => {
+    const checkDateRollover = () => {
+      const currentDate = getLocalIsoDate();
+      if (currentDate !== playDateRef.current) {
+        clearFeedbackTimeout();
+        submittingRef.current = false;
+        setTodayDate(currentDate);
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      if (typeof document === 'undefined' || typeof window === 'undefined') {
+        return;
+      }
+
+      const handleVisibilityChange = () => {
+        if (document.visibilityState === 'visible') {
+          checkDateRollover();
+        }
+      };
+
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      window.addEventListener('focus', checkDateRollover);
+      return () => {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        window.removeEventListener('focus', checkDateRollover);
+      };
+    }
+
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        checkDateRollover();
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [clearFeedbackTimeout]);
 
   // Load today's randomized clash for the selected category and restore saved daily progress
   useEffect(() => {
@@ -283,11 +340,7 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
       const clampedRemaining = Math.max(0, Math.min(CARD_DURATION_MS, remainingMsRef.current));
       const elapsedMs =
         guess === 'TIMEOUT' ? CARD_DURATION_MS : Math.max(0, CARD_DURATION_MS - clampedRemaining);
-      const isEqualPopularity =
-        currentMatchup.track_b.popularity === currentMatchup.track_a.popularity;
-      const isCorrect =
-        guess !== 'TIMEOUT' &&
-        (guess === currentMatchup.correct_direction || isEqualPopularity);
+      const isCorrect = guess !== 'TIMEOUT' && guess === currentMatchup.correct_direction;
 
       const { pointsAwarded, nextScore, nextCombo } = calculateCardScore({
         isCorrect,

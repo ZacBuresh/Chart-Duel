@@ -49,8 +49,15 @@ const CATEGORY_DOT_CLASS: Record<DuelCategory, string> = {
 };
 
 export default function DailyDuelScreen() {
-  const { language, t, formatNumber, formatSeconds, formatCombo } = useI18n();
-  const { isDesktop, scale, stageMaxWidth, duelCardWidth, height: viewportHeight } = useViewport();
+  const { t, formatNumber, formatSeconds, formatCombo } = useI18n();
+  const {
+    isDesktop,
+    isReady: isViewportReady,
+    scale,
+    stageMaxWidth,
+    duelCardWidth,
+    height: viewportHeight,
+  } = useViewport();
   const { category: rawCategory } = useLocalSearchParams<{ category?: string | string[] }>();
   const category = parseDuelCategory(rawCategory);
   const categoryLabel = t.categories[category].label;
@@ -88,6 +95,7 @@ export default function DailyDuelScreen() {
     toggleMute,
     playTrack,
     toggleTrack,
+    prefetchTracks,
     stop: stopAudio,
   } = useAudioSnippet();
 
@@ -159,6 +167,13 @@ export default function DailyDuelScreen() {
     }
   }, [isHydrated, loadError, matchups.length, startDuel, status]);
 
+  // Proactively refresh any expired Deezer signed preview URLs as soon as the deck loads
+  // so tapping Play on iOS Safari executes synchronously inside the tap gesture.
+  useEffect(() => {
+    if (!isHydrated || matchups.length === 0) return;
+    prefetchTracks(matchups.flatMap((m) => [m.track_a, m.track_b]));
+  }, [isHydrated, matchups, prefetchTracks]);
+
   // Auto-play the Challenger track's 30s snippet on each active card (when unmuted)
   useEffect(() => {
     if (!isHydrated) return;
@@ -167,15 +182,21 @@ export default function DailyDuelScreen() {
       playTrack(
         currentMatchup.track_b.id,
         currentMatchup.track_b.preview_url,
-        currentMatchup.track_b.deezer_id
+        currentMatchup.track_b.deezer_id,
+        {
+          title: currentMatchup.track_b.title,
+          artist: currentMatchup.track_b.artist,
+        }
       );
     } else if (status === 'completed' && showResultsModal) {
       stopAudio();
     }
   }, [
+    currentMatchup?.track_b.artist,
     currentMatchup?.track_b.deezer_id,
     currentMatchup?.track_b.id,
     currentMatchup?.track_b.preview_url,
+    currentMatchup?.track_b.title,
     isHydrated,
     playTrack,
     showResultsModal,
@@ -220,7 +241,8 @@ export default function DailyDuelScreen() {
       role: 'anchor' | 'challenger',
       trackId: string,
       previewUrl: string,
-      deezerId?: number | null
+      deezerId?: number | null,
+      meta?: { title?: string; artist?: string }
     ) => {
       const willPause = isSnippetPlaying && activeTrackId === trackId;
       trackFeatureUsed('audio_snippet_toggle', {
@@ -228,13 +250,13 @@ export default function DailyDuelScreen() {
         role,
         category,
       });
-      toggleTrack(trackId, previewUrl, deezerId);
+      toggleTrack(trackId, previewUrl, deezerId, meta);
     },
     [activeTrackId, category, isSnippetPlaying, toggleTrack]
   );
 
   // Desktop keyboard shortcuts (QWERTY + French AZERTY):
-  // - Playing: ArrowUp/W/Z for HIGHER, ArrowDown/S for LOWER
+  // - Playing: ArrowUp/W/Z for MORE, ArrowDown/S for LESS
   // - Inspecting completed duel: ArrowLeft/A/Q for Prev, ArrowRight/D for Next, R/Escape for Summary
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -317,6 +339,17 @@ export default function DailyDuelScreen() {
     ? (matchups[clampedInspectIndex] ?? currentMatchup)
     : currentMatchup;
 
+  // Stop audio when switching to an inspected card that doesn't contain the active track
+  useEffect(() => {
+    if (!isCompleted || !isInspectingCards || !activeTrackId || !activeMatchup) return;
+    if (
+      activeTrackId !== activeMatchup.track_a.id &&
+      activeTrackId !== activeMatchup.track_b.id
+    ) {
+      stopAudio();
+    }
+  }, [activeMatchup, activeTrackId, isCompleted, isInspectingCards, stopAudio]);
+
   const activeOutcome = isCompleted
     ? (results[clampedInspectIndex] ?? null)
     : (lastFeedback?.outcome ?? null);
@@ -328,23 +361,18 @@ export default function DailyDuelScreen() {
   const isChallengerRevealed = isFeedback || isCompleted;
 
   const formatPickLabel = (guess: DuelGuess | undefined): string => {
-    if (guess === 'UP') return t.daily.pickHigher;
-    if (guess === 'DOWN') return t.daily.pickLower;
+    if (guess === 'UP') return t.daily.pickMore;
+    if (guess === 'DOWN') return t.daily.pickLess;
     if (guess === 'TIMEOUT') return t.daily.pickTimedOut;
     return '—';
   };
 
-  const isInspectedTie =
-    activeMatchup !== null &&
-    activeMatchup.track_a.popularity === activeMatchup.track_b.popularity;
   const inspectedAnswerLabel =
     activeMatchup === null
       ? '—'
-      : isInspectedTie
-        ? t.daily.answerTie
-        : activeMatchup.correct_direction === 'UP'
-          ? t.daily.pickHigher
-          : t.daily.pickLower;
+      : activeMatchup.correct_direction === 'UP'
+        ? t.daily.pickMore
+        : t.daily.pickLess;
 
   const localizedLoadError =
     loadErrorCode === 'network'
@@ -420,9 +448,12 @@ export default function DailyDuelScreen() {
     };
     const arenaMaxHeight = Math.max(
       340,
-      Math.min(scalePx(540, scale, 400, 660), viewportHeight - scalePx(255, scale, 225, 310))
+      Math.min(
+        scalePx(560, scale, 420, 680),
+        viewportHeight -
+          (isCompleted ? scalePx(255, scale, 225, 310) : scalePx(195, scale, 170, 240))
+      )
     );
-    const actionDeckMaxWidth = Math.min(stageMaxWidth, scalePx(860, scale, 640, 1040));
 
     return (
       <SafeAreaView className="flex-1 bg-transparent">
@@ -724,6 +755,7 @@ export default function DailyDuelScreen() {
                     role="anchor"
                     track={activeMatchup.track_a}
                     revealed
+                    showExternalLink={isCompleted}
                     desktopLayout={desktopTrackLayout}
                     isPlayingSnippet={
                       isSnippetPlaying && activeTrackId === activeMatchup.track_a.id
@@ -738,7 +770,11 @@ export default function DailyDuelScreen() {
                               'anchor',
                               activeMatchup.track_a.id,
                               activeMatchup.track_a.preview_url!,
-                              activeMatchup.track_a.deezer_id
+                              activeMatchup.track_a.deezer_id,
+                              {
+                                title: activeMatchup.track_a.title,
+                                artist: activeMatchup.track_a.artist,
+                              }
                             )
                         : undefined
                     }
@@ -768,6 +804,10 @@ export default function DailyDuelScreen() {
                     revealed={isChallengerRevealed}
                     outcome={activeOutcome}
                     pointsAwarded={activePointsAwarded}
+                    showExternalLink={isCompleted}
+                    anchorPopularity={activeMatchup.track_a.popularity}
+                    onGuess={!isCompleted ? submitGuess : undefined}
+                    canGuess={status === 'playing'}
                     desktopLayout={desktopTrackLayout}
                     isPlayingSnippet={
                       isSnippetPlaying && activeTrackId === activeMatchup.track_b.id
@@ -782,78 +822,24 @@ export default function DailyDuelScreen() {
                               'challenger',
                               activeMatchup.track_b.id,
                               activeMatchup.track_b.preview_url!,
-                              activeMatchup.track_b.deezer_id
+                              activeMatchup.track_b.deezer_id,
+                              {
+                                title: activeMatchup.track_b.title,
+                                artist: activeMatchup.track_b.artist,
+                              }
                             )
                         : undefined
                     }
                   />
                 </View>
 
-                {/* Desktop Bottom Action Deck */}
+                {/* Desktop Bottom Shortcut Hint OR Completed Inspection Controls */}
                 {!isCompleted ? (
-                  <View
-                    style={{
-                      width: '100%',
-                      maxWidth: actionDeckMaxWidth,
-                      alignSelf: 'center',
-                      gap: scalePx(10, scale, 6, 12),
-                    }}>
-                    <View
-                      style={{ gap: scalePx(18, scale, 14, 24) }}
-                      className="flex-row">
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t.daily.higherA11y}
-                        disabled={status !== 'playing'}
-                        onPress={() => submitGuess('UP')}
-                        style={{ paddingVertical: scalePx(18, scale, 14, 24) }}
-                        className={`flex-1 flex-row items-center justify-center gap-3 rounded-2xl border-b-4 border-emerald-700 bg-[#22C55E] active:translate-y-0.5 ${
-                          status !== 'playing' ? 'opacity-60' : 'hover:bg-[#16A34A]'
-                        }`}>
-                        <Text
-                          style={{ fontSize: scalePx(22, scale, 18, 28) }}
-                          className="font-black tracking-wide text-[#052E16]">
-                          {t.daily.higherButton}
-                        </Text>
-                        <View className="rounded-lg bg-[#052E16]/15 px-2.5 py-1">
-                          <Text
-                            style={{ fontSize: scalePx(12, scale, 11, 14) }}
-                            className="font-mono font-black text-[#052E16]">
-                            {language === 'fr' ? '↑ / Z' : '↑ / W'}
-                          </Text>
-                        </View>
-                      </Pressable>
-
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t.daily.lowerA11y}
-                        disabled={status !== 'playing'}
-                        onPress={() => submitGuess('DOWN')}
-                        style={{ paddingVertical: scalePx(18, scale, 14, 24) }}
-                        className={`flex-1 flex-row items-center justify-center gap-3 rounded-2xl border-b-4 border-rose-800 bg-rose-500 active:translate-y-0.5 ${
-                          status !== 'playing' ? 'opacity-60' : 'hover:bg-rose-600'
-                        }`}>
-                        <Text
-                          style={{ fontSize: scalePx(22, scale, 18, 28) }}
-                          className="font-black tracking-wide text-white">
-                          {t.daily.lowerButton}
-                        </Text>
-                        <View className="rounded-lg bg-black/20 px-2.5 py-1">
-                          <Text
-                            style={{ fontSize: scalePx(12, scale, 11, 14) }}
-                            className="font-mono font-black text-rose-100">
-                            ↓ / S
-                          </Text>
-                        </View>
-                      </Pressable>
-                    </View>
-
-                    <Text
-                      style={{ fontSize: scalePx(13, scale, 12, 15) }}
-                      className="text-center font-medium text-slate-400">
-                      {t.daily.playShortcuts}
-                    </Text>
-                  </View>
+                  <Text
+                    style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                    className="text-center font-medium text-slate-400">
+                    {t.daily.playShortcuts}
+                  </Text>
                 ) : (
                   <View style={{ gap: scalePx(10, scale, 8, 14) }}>
                     <View
@@ -1205,6 +1191,7 @@ export default function DailyDuelScreen() {
                   role="anchor"
                   track={activeMatchup.track_a}
                   revealed
+                  showExternalLink={isCompleted}
                   isPlayingSnippet={
                     isSnippetPlaying && activeTrackId === activeMatchup.track_a.id
                   }
@@ -1218,7 +1205,11 @@ export default function DailyDuelScreen() {
                             'anchor',
                             activeMatchup.track_a.id,
                             activeMatchup.track_a.preview_url!,
-                            activeMatchup.track_a.deezer_id
+                            activeMatchup.track_a.deezer_id,
+                            {
+                              title: activeMatchup.track_a.title,
+                              artist: activeMatchup.track_a.artist,
+                            }
                           )
                       : undefined
                   }
@@ -1242,6 +1233,10 @@ export default function DailyDuelScreen() {
                   revealed={isChallengerRevealed}
                   outcome={activeOutcome}
                   pointsAwarded={activePointsAwarded}
+                  showExternalLink={isCompleted}
+                  anchorPopularity={activeMatchup.track_a.popularity}
+                  onGuess={!isCompleted ? submitGuess : undefined}
+                  canGuess={status === 'playing'}
                   isPlayingSnippet={
                     isSnippetPlaying && activeTrackId === activeMatchup.track_b.id
                   }
@@ -1255,48 +1250,22 @@ export default function DailyDuelScreen() {
                             'challenger',
                             activeMatchup.track_b.id,
                             activeMatchup.track_b.preview_url!,
-                            activeMatchup.track_b.deezer_id
+                            activeMatchup.track_b.deezer_id,
+                            {
+                              title: activeMatchup.track_b.title,
+                              artist: activeMatchup.track_b.artist,
+                            }
                           )
                       : undefined
                   }
                 />
               </View>
 
-              {/* Bottom Controls: Active Play Buttons OR Completed Inspection Details & Stepper */}
+              {/* Bottom Controls: Subtle Keyboard Hint While Playing OR Completed Inspection Details & Stepper */}
               {!isCompleted ? (
-                <View className="gap-1.5">
-                  <View className="flex-row gap-3">
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t.daily.higherA11y}
-                      disabled={status !== 'playing'}
-                      onPress={() => submitGuess('UP')}
-                      className={`flex-1 items-center justify-center rounded-2xl border-b-4 border-emerald-700 bg-[#22C55E] py-4 active:translate-y-0.5 ${
-                        status !== 'playing' ? 'opacity-60' : 'hover:bg-[#16A34A]'
-                      }`}>
-                      <Text className="text-lg font-black tracking-wide text-[#052E16]">
-                        {t.daily.higherButton}
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t.daily.lowerA11y}
-                      disabled={status !== 'playing'}
-                      onPress={() => submitGuess('DOWN')}
-                      className={`flex-1 items-center justify-center rounded-2xl border-b-4 border-rose-800 bg-rose-500 py-4 active:translate-y-0.5 ${
-                        status !== 'playing' ? 'opacity-60' : 'hover:bg-rose-600'
-                      }`}>
-                      <Text className="text-lg font-black tracking-wide text-white">
-                        {t.daily.lowerButton}
-                      </Text>
-                    </Pressable>
-                  </View>
-
-                  <Text className="hidden text-center text-[11px] text-slate-500 sm:flex">
-                    {t.daily.playShortcuts}
-                  </Text>
-                </View>
+                <Text className="hidden text-center text-[11px] text-slate-500 sm:flex">
+                  {t.daily.playShortcuts}
+                </Text>
               ) : (
                 <View className="gap-3 pt-1">
                   {/* Inspection Details Panel */}
@@ -1407,7 +1376,12 @@ export default function DailyDuelScreen() {
   );
 
   return (
-    <SafeAreaView className="flex-1 bg-[#090D16]">
+    <SafeAreaView
+      className={
+        Platform.OS === 'web' && !isViewportReady
+          ? 'flex-1 bg-[#090D16] cd-ssr-mobile'
+          : 'flex-1 bg-[#090D16]'
+      }>
       {Platform.OS === 'web' ? (
         <View className="flex-1 px-4 pt-3 pb-4">{mobileBody}</View>
       ) : (

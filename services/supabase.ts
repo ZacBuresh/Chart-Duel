@@ -4,6 +4,7 @@ import * as Sentry from '@sentry/react-native';
 import {
   DEFAULT_CATEGORY,
   getLocalIsoDate,
+  hasAdjacentEqualPopularity,
   normalizeSupabaseUrl,
   parseDuelCategory,
   type DailyClash,
@@ -108,6 +109,11 @@ export async function fetchDailyClash(
                 Array.isArray(exactRow.matchups) &&
                 exactRow.matchups.length >= 10
               ) {
+                if (hasAdjacentEqualPopularity(exactRow.matchups)) {
+                  supabaseFallbackReason = 'adjacent_equal_popularity';
+                  dbSpan.setAttribute('cache.hit', false);
+                  return null;
+                }
                 dbSpan.setAttribute('cache.hit', true);
                 return {
                   ...(exactRow as DailyClash),

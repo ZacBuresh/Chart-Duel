@@ -437,6 +437,18 @@ async function lookupItunesTrack(
   return exact ?? data.results.find((item) => Boolean(item.previewUrl)) ?? data.results[0] ?? null;
 }
 
+export async function lookupItunesPreviewUrl(
+  title: string,
+  artist: string
+): Promise<string | null> {
+  const cleanTitle = title.trim();
+  const cleanArtist = artist.trim();
+  if (!cleanTitle || !cleanArtist) return null;
+  const primaryArtist = cleanArtist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]?.trim() || cleanArtist;
+  const hit = await lookupItunesTrack(cleanTitle, primaryArtist);
+  return hit?.previewUrl?.trim() || null;
+}
+
 // ============================================================================
 // 4. Hybrid Enrichment + Bounded-Concurrency 11-Track Deck Assembly
 // ============================================================================
@@ -531,6 +543,60 @@ async function enrichCandidateTrack(
   };
 }
 
+const DECK_TRACK_COUNT = 11;
+const MAX_CANDIDATES_TO_ENRICH = 40;
+
+function interleaveByPopularity<T>(items: readonly T[], getPopularity: (item: T) => number): T[] {
+  const buckets = new Map<number, T[]>();
+  for (const item of items) {
+    const pop = getPopularity(item);
+    const list = buckets.get(pop);
+    if (list) {
+      list.push(item);
+    } else {
+      buckets.set(pop, [item]);
+    }
+  }
+
+  const queues = Array.from(buckets.values());
+  const interleaved: T[] = [];
+  let layer = 0;
+  let added = true;
+  while (added) {
+    added = false;
+    for (const queue of queues) {
+      if (layer < queue.length) {
+        interleaved.push(queue[layer]);
+        added = true;
+      }
+    }
+    layer += 1;
+  }
+  return interleaved;
+}
+
+/**
+ * Maximum number of tracks usable in a deck of `deckTrackCount` tracks where no
+ * single popularity appears more than ceil(deckTrackCount / 2) times (the exact
+ * necessary and sufficient condition for ordering without adjacent equal values).
+ */
+export function countFeasibleDeckTracks(
+  tracks: readonly Track[],
+  deckTrackCount = DECK_TRACK_COUNT
+): number {
+  const maxPerPopularity = Math.ceil(deckTrackCount / 2);
+  const counts = new Map<number, number>();
+  let usable = 0;
+  for (const track of tracks) {
+    const current = counts.get(track.popularity) ?? 0;
+    if (current < maxPerPopularity) {
+      counts.set(track.popularity, current + 1);
+      usable += 1;
+    }
+  }
+  return usable;
+}
+
 async function enrichCandidatesBounded(
   candidates: DeezerTrackRaw[],
   spotifyToken: string | null,
@@ -541,7 +607,10 @@ async function enrichCandidatesBounded(
   let cursor = 0;
 
   async function worker(): Promise<void> {
-    while (cursor < candidates.length && results.length < targetCount) {
+    while (
+      cursor < candidates.length &&
+      countFeasibleDeckTracks(results, DECK_TRACK_COUNT) < targetCount
+    ) {
       const idx = cursor;
       cursor += 1;
       const track = await enrichCandidateTrack(candidates[idx], spotifyToken);
@@ -585,34 +654,106 @@ function dedupeCandidates(items: DeezerTrackRaw[], rng: () => number): DeezerTra
     }
   }
 
-  return [...highQualityUniqueArtist, ...otherUniqueArtist];
+  return [
+    ...interleaveByPopularity(highQualityUniqueArtist, (item) => calibrateDeezerRank(item.rank ?? 0)),
+    ...interleaveByPopularity(otherUniqueArtist, (item) => calibrateDeezerRank(item.rank ?? 0)),
+  ];
 }
 
-function orderTracksForVariedMatchups(tracks: Track[], rng: () => number): Track[] {
-  const withPreview = seededShuffle(
-    tracks.filter((t) => Boolean(t.preview_url)),
-    rng
+export function orderTracksForVariedMatchups(
+  tracks: readonly Track[],
+  rng: () => number,
+  deckTrackCount = DECK_TRACK_COUNT
+): Track[] {
+  const withPreview = interleaveByPopularity(
+    seededShuffle(
+      tracks.filter((t) => Boolean(t.preview_url)),
+      rng
+    ),
+    (t) => t.popularity
   );
-  const withoutPreview = seededShuffle(
-    tracks.filter((t) => !t.preview_url),
-    rng
+  const withoutPreview = interleaveByPopularity(
+    seededShuffle(
+      tracks.filter((t) => !t.preview_url),
+      rng
+    ),
+    (t) => t.popularity
   );
-  const selected = [...withPreview, ...withoutPreview].slice(0, 11);
 
-  // Avoid adjacent identical popularity scores where possible so every round has a clear winner
-  const ordered: Track[] = [];
-  const remaining = [...selected];
-  while (remaining.length > 0) {
-    if (ordered.length === 0) {
-      ordered.push(remaining.shift()!);
-      continue;
-    }
-    const prevPop = ordered[ordered.length - 1].popularity;
-    const distinctIdx = remaining.findIndex((t) => Math.abs(t.popularity - prevPop) >= 2);
-    const fallbackIdx = remaining.findIndex((t) => t.popularity !== prevPop);
-    const nextIdx = distinctIdx >= 0 ? distinctIdx : fallbackIdx >= 0 ? fallbackIdx : 0;
-    ordered.push(remaining.splice(nextIdx, 1)[0]);
+  // Select `deckTrackCount` tracks while capping any single popularity at ceil(N / 2)
+  // so a tie-free ordering is mathematically guaranteed to exist.
+  const maxPerPopularity = Math.ceil(deckTrackCount / 2);
+  const selected: Track[] = [];
+  const selectedCounts = new Map<number, number>();
+  for (const track of [...withPreview, ...withoutPreview]) {
+    const count = selectedCounts.get(track.popularity) ?? 0;
+    if (count >= maxPerPopularity) continue;
+    selected.push(track);
+    selectedCounts.set(track.popularity, count + 1);
+    if (selected.length >= deckTrackCount) break;
   }
+
+  if (selected.length < deckTrackCount) {
+    throw new Error(
+      `Unable to select ${deckTrackCount} tracks with distinct adjacent popularity ratings.`
+    );
+  }
+
+  // Order tracks using a frequency-invariant placement so 2 songs with the same
+  // popularity rating can NEVER appear next to each other.
+  const ordered: Track[] = [];
+  const remaining = seededShuffle(selected, rng);
+  const counts = new Map<number, number>();
+  for (const track of remaining) {
+    counts.set(track.popularity, (counts.get(track.popularity) ?? 0) + 1);
+  }
+
+  while (remaining.length > 0) {
+    const prevPop = ordered.length > 0 ? ordered[ordered.length - 1].popularity : null;
+    const halfFloor = Math.floor(remaining.length / 2);
+
+    let forcedPop: number | null = null;
+    for (const [pop, count] of counts.entries()) {
+      if (count > halfFloor) {
+        forcedPop = pop;
+        break;
+      }
+    }
+
+    let nextIdx = -1;
+    if (forcedPop !== null) {
+      if (forcedPop === prevPop) {
+        throw new Error('Cannot order tracks without adjacent equal popularity ratings.');
+      }
+      nextIdx = remaining.findIndex((t) => t.popularity === forcedPop);
+    } else if (prevPop === null) {
+      nextIdx = 0;
+    } else {
+      const distinctIdx = remaining.findIndex((t) => Math.abs(t.popularity - prevPop) >= 2);
+      const nonEqualIdx = remaining.findIndex((t) => t.popularity !== prevPop);
+      nextIdx = distinctIdx >= 0 ? distinctIdx : nonEqualIdx;
+    }
+
+    if (nextIdx < 0) {
+      throw new Error('Cannot order tracks without adjacent equal popularity ratings.');
+    }
+
+    const [chosen] = remaining.splice(nextIdx, 1);
+    const nextCount = (counts.get(chosen.popularity) ?? 1) - 1;
+    if (nextCount <= 0) {
+      counts.delete(chosen.popularity);
+    } else {
+      counts.set(chosen.popularity, nextCount);
+    }
+    ordered.push(chosen);
+  }
+
+  for (let i = 0; i < ordered.length - 1; i += 1) {
+    if (ordered[i].popularity === ordered[i + 1].popularity) {
+      throw new Error('Ordered deck violated non-adjacent popularity invariant.');
+    }
+  }
+
   return ordered;
 }
 
@@ -621,11 +762,14 @@ function buildMatchups(tracks: Track[]): Matchup[] {
   for (let i = 0; i < tracks.length - 1; i += 1) {
     const trackA = tracks[i];
     const trackB = tracks[i + 1];
+    if (trackA.popularity === trackB.popularity) {
+      throw new Error('Adjacent matchup tracks cannot share the same popularity rating.');
+    }
     matchups.push({
       card_index: i,
       track_a: trackA,
       track_b: trackB,
-      correct_direction: trackB.popularity >= trackA.popularity ? 'UP' : 'DOWN',
+      correct_direction: trackB.popularity > trackA.popularity ? 'UP' : 'DOWN',
     });
   }
   return matchups;
@@ -654,10 +798,10 @@ export async function generateDailyClash(
     fetchLiveCatalogPool(category, rng),
   ]);
 
-  const candidates = dedupeCandidates(catalogPool, rng).slice(0, 16);
+  const candidates = dedupeCandidates(catalogPool, rng).slice(0, MAX_CANDIDATES_TO_ENRICH);
   const validTracks = await enrichCandidatesBounded(candidates, spotifyToken, 12, 3);
 
-  if (validTracks.length < 11) {
+  if (countFeasibleDeckTracks(validTracks, DECK_TRACK_COUNT) < DECK_TRACK_COUNT) {
     throw new Error(
       `Unable to assemble a full 10-matchup deck for ${categoryMeta.label} on ${playDate}.`
     );
