@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -162,7 +162,7 @@ const CATEGORY_BADGE_STYLES: Record<
 
 export default function HomeScreen() {
   const { t, formatNumber, formatIsoDate } = useI18n();
-  const { isDesktop, scale, stageMaxWidth } = useViewport();
+  const { isDesktop, isReady, scale, stageMaxWidth } = useViewport();
   const { reset } = useLocalSearchParams<{ reset?: string }>();
   const [selectedCategory, setSelectedCategory] = useState<DuelCategory>(DEFAULT_CATEGORY);
   const [todayDate, setTodayDate] = useState<string>(() => getLocalIsoDate());
@@ -189,6 +189,29 @@ export default function HomeScreen() {
       setSavedRuns(loadAllDailyDuelStates(currentDate));
     }, [reset])
   );
+
+  // Refresh displayed date and daily completion status when returning to an open tab after midnight
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined' || typeof window === 'undefined') {
+      return;
+    }
+
+    const syncDateOnResume = () => {
+      if (document.visibilityState !== 'visible') return;
+      const currentDate = getLocalIsoDate();
+      if (currentDate !== todayDate) {
+        setTodayDate(currentDate);
+        setSavedRuns(loadAllDailyDuelStates(currentDate));
+      }
+    };
+
+    document.addEventListener('visibilitychange', syncDateOnResume);
+    window.addEventListener('focus', syncDateOnResume);
+    return () => {
+      document.removeEventListener('visibilitychange', syncDateOnResume);
+      window.removeEventListener('focus', syncDateOnResume);
+    };
+  }, [todayDate]);
 
   const totalCards = 10;
   const formattedDate = formatIsoDate(todayDate);
@@ -788,7 +811,12 @@ export default function HomeScreen() {
   );
 
   return (
-    <SafeAreaView className="flex-1 bg-[#090D16]">
+    <SafeAreaView
+      className={
+        Platform.OS === 'web' && !isReady
+          ? 'flex-1 bg-[#090D16] cd-ssr-mobile'
+          : 'flex-1 bg-[#090D16]'
+      }>
       {Platform.OS === 'web' ? (
         <View className="flex-1 px-5 pt-6 pb-12">{mobileBody}</View>
       ) : (

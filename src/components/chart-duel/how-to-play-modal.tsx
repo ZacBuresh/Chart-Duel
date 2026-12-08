@@ -104,14 +104,8 @@ export function HowToPlayModal({ visible, onClose }: HowToPlayModalProps) {
                 </View>
               </View>
 
-              <Text
-                style={{ fontSize: scalePx(13, scale, 12, 15) }}
-                className="mt-3 text-center font-semibold text-slate-400">
-                {t.howToPlay.tieNote}
-              </Text>
-
               {/* Rule Rows */}
-              <View className="mt-4 gap-3">
+              <View className="mt-5 gap-3">
                 <View
                   style={{
                     paddingHorizontal: scalePx(18, scale, 14, 22),
@@ -287,12 +281,8 @@ export function HowToPlayModal({ visible, onClose }: HowToPlayModalProps) {
               </View>
             </View>
 
-            <Text className="mt-2 text-center text-[11px] font-semibold text-slate-400">
-              {t.howToPlay.tieNote}
-            </Text>
-
             {/* Quick Scannable Rule Rows */}
-            <View className="mt-3 gap-2">
+            <View className="mt-3.5 gap-2">
               <View className="flex-row items-start gap-3 rounded-2xl border border-white/8 bg-[#0E111E] px-3.5 py-2.5">
                 <View className="mt-0.5 h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/15">
                   <Zap size={15} color="#FBBF24" />

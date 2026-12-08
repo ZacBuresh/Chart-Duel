@@ -1,16 +1,18 @@
 import { useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import {
   Check,
   CheckCircle2,
   Clock,
   Copy,
   Trophy,
+  X,
   XCircle,
   Zap,
 } from 'lucide-react-native';
 
 import { useI18n } from '@/i18n';
+import { copyTextToClipboard } from '../../../services/clipboard';
 import { getRankGrade, MAX_COMBO, MAX_SCORE, MIN_COMBO } from '../../../services/scoring';
 import type { DuelOutcome } from '../../../services/storage';
 import type { Matchup } from '../../../services/supabase';
@@ -34,6 +36,7 @@ export function ResultsView({
 }: ResultsViewProps) {
   const { t, formatNumber, formatCombo } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [manualShareText, setManualShareText] = useState<string | null>(null);
 
   const total = matchups.length;
   const correctCount = results.filter((outcome) => outcome === 'correct').length;
@@ -53,14 +56,14 @@ export function ResultsView({
       squares,
     });
 
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(summary);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2200);
-      } catch {
-        // Ignore clipboard denial
-      }
+    const copiedOk = await copyTextToClipboard(summary);
+    if (copiedOk) {
+      setManualShareText(null);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    } else {
+      setCopied(false);
+      setManualShareText(summary);
     }
   };
 
@@ -154,6 +157,34 @@ export function ResultsView({
           );
         })}
       </View>
+
+      {/* Manual copy fallback when clipboard access is restricted */}
+      {manualShareText ? (
+        <View className="mt-5 rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3.5">
+          <View className="mb-1.5 flex-row items-center justify-between gap-2">
+            <Text className="text-xs font-extrabold text-amber-200">
+              {t.results.manualCopyTitle}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.results.manualCopyDismissA11y}
+              onPress={() => setManualShareText(null)}
+              className="rounded-full bg-white/10 p-1 hover:bg-white/20">
+              <X size={14} color="#FDE68A" />
+            </Pressable>
+          </View>
+          <Text className="mb-2 text-[11px] leading-4 text-amber-100/80">
+            {t.results.manualCopyHint}
+          </Text>
+          <TextInput
+            value={manualShareText}
+            editable={false}
+            multiline
+            selectTextOnFocus
+            className="rounded-xl border border-amber-400/25 bg-[#090D16] px-3 py-2.5 text-xs leading-5 text-slate-100"
+          />
+        </View>
+      ) : null}
 
       {/* Actions */}
       <View className="mt-6 flex-row gap-3">

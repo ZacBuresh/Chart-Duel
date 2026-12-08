@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -21,11 +21,13 @@ import {
   MessageSquare,
   Sparkles,
   Trophy,
+  X,
   XCircle,
 } from 'lucide-react-native';
 
 import { useI18n } from '@/i18n';
 import { scalePx, useViewport } from '../hooks/useViewport';
+import { copyTextToClipboard } from '../services/clipboard';
 import { trackFeatureUsed } from '../services/monitoring';
 import { getRankGrade, type RankGrade } from '../services/scoring';
 import type { DuelGuess, DuelOutcome } from '../services/storage';
@@ -148,8 +150,15 @@ export function ResultsModal({
 }: ResultsModalProps) {
   const { t, formatNumber, formatSeconds, formatIsoDate } = useI18n();
   const { isDesktop, width, scale } = useViewport();
-  const [toastStatus, setToastStatus] = useState<'copied' | 'failed' | null>(null);
+  const [toastStatus, setToastStatus] = useState<'copied' | null>(null);
+  const [manualShareEntry, setManualShareEntry] = useState<{ key: string; text: string } | null>(
+    null
+  );
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const shareContextKey = `${category}:${playDate}`;
+  const manualShareText =
+    visible && manualShareEntry?.key === shareContextKey ? manualShareEntry.text : null;
 
   const badgeScale = useSharedValue(0.75);
   const badgeGlow = useSharedValue(1);
@@ -214,30 +223,29 @@ export function ResultsModal({
       emojiRow,
     });
 
-    let copiedOk = false;
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(shareText);
-        copiedOk = true;
-      } catch {
-        copiedOk = false;
-      }
-    }
+    const copiedOk = await copyTextToClipboard(shareText);
 
-    setToastStatus(copiedOk ? 'copied' : 'failed');
     if (toastTimeoutRef.current !== null) {
       clearTimeout(toastTimeoutRef.current);
     }
-    toastTimeoutRef.current = setTimeout(() => {
+
+    if (copiedOk) {
+      setManualShareEntry(null);
+      setToastStatus('copied');
+      toastTimeoutRef.current = setTimeout(() => {
+        setToastStatus(null);
+      }, 2500);
+    } else {
       setToastStatus(null);
-    }, 2500);
+      setManualShareEntry({ key: shareContextKey, text: shareText });
+    }
   };
 
   if (isDesktop) {
     const modalMaxWidth = Math.min(width - 48, scalePx(1120, scale, 820, 1280));
     const badgeOuterSize = scalePx(116, scale, 96, 140);
     const badgeInnerSize = scalePx(92, scale, 76, 112);
-    const emojiTileSize = scalePx(34, scale, 28, 40);
+    const emojiTileSize = scalePx(30, scale, 26, 36);
 
     return (
       <Modal visible={visible} transparent animationType="fade" onRequestClose={onHome}>
@@ -381,7 +389,7 @@ export function ResultsModal({
                   className="mb-2.5 text-center font-bold uppercase tracking-widest text-slate-400">
                   {t.results.timelineTitle}
                 </Text>
-                <View className="flex-row flex-wrap items-center justify-center gap-1.5">
+                <View className="flex-row flex-wrap items-center justify-center gap-1">
                   {emojiList.map((emoji, index) => (
                     <Pressable
                       key={index}
@@ -390,13 +398,13 @@ export function ResultsModal({
                       onPress={() => onInspectCard(index)}
                       style={{ height: emojiTileSize, width: emojiTileSize }}
                       className="items-center justify-center rounded-lg border border-[#1E293B] bg-[#090D16] hover:border-slate-500 active:scale-95">
-                      <Text style={{ fontSize: scalePx(17, scale, 15, 20) }}>{emoji}</Text>
+                      <Text style={{ fontSize: scalePx(15, scale, 13, 18) }}>{emoji}</Text>
                     </Pressable>
                   ))}
                 </View>
               </View>
 
-              {/* Toast */}
+              {/* Toast / Manual Copy Fallback */}
               {toastStatus === 'copied' && (
                 <View className="flex-row items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3.5 py-2.5">
                   <Check size={16} color="#34D399" />
@@ -407,16 +415,40 @@ export function ResultsModal({
                   </Text>
                 </View>
               )}
-              {toastStatus === 'failed' && (
-                <View className="flex-row items-center justify-center gap-2 rounded-xl border border-rose-400/40 bg-rose-500/20 px-3.5 py-2.5">
-                  <AlertCircle size={16} color="#FB7185" />
+              {manualShareText ? (
+                <View className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3.5">
+                  <View className="mb-1.5 flex-row items-center justify-between gap-2">
+                    <View className="flex-row items-center gap-1.5">
+                      <AlertCircle size={15} color="#FBBF24" />
+                      <Text
+                        style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                        className="font-extrabold text-amber-200">
+                        {t.results.manualCopyTitle}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t.results.manualCopyDismissA11y}
+                      onPress={() => setManualShareEntry(null)}
+                      className="rounded-full bg-white/10 p-1 hover:bg-white/20">
+                      <X size={14} color="#FDE68A" />
+                    </Pressable>
+                  </View>
                   <Text
-                    style={{ fontSize: scalePx(13, scale, 12, 15) }}
-                    className="font-extrabold text-rose-200">
-                    {t.results.clipboardFailedToast}
+                    style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                    className="mb-2 leading-4 text-amber-100/85">
+                    {t.results.manualCopyHint}
                   </Text>
+                  <TextInput
+                    value={manualShareText}
+                    editable={false}
+                    multiline
+                    selectTextOnFocus
+                    style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                    className="rounded-xl border border-amber-400/25 bg-[#090D16] px-3 py-2.5 leading-5 text-slate-100"
+                  />
                 </View>
-              )}
+              ) : null}
 
               {/* Primary Share + Inspect / Home Actions */}
               <View className="gap-2.5">
@@ -540,10 +572,8 @@ export function ResultsModal({
                       const guess = guesses[idx];
                       const pts = pointsByCard[idx];
                       const timeMs = answerTimesMs[idx];
-                      const isTie = matchup.track_a.popularity === matchup.track_b.popularity;
-                      const answerLabel = isTie
-                        ? t.results.answerTieShort
-                        : matchup.correct_direction === 'UP'
+                      const answerLabel =
+                        matchup.correct_direction === 'UP'
                           ? t.results.answerHigherShort
                           : t.results.answerLowerShort;
 
@@ -748,25 +778,25 @@ export function ResultsModal({
             </View>
 
             {/* 10-Emoji Timeline Row (Tappable to inspect card) */}
-            <View className="rounded-2xl border border-[#1E293B] bg-[#111827] p-3.5">
+            <View className="rounded-2xl border border-[#1E293B] bg-[#111827] px-2.5 py-3">
               <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">
                 {t.results.timelineTitle}
               </Text>
-              <View className="flex-row flex-wrap items-center justify-center gap-1.5">
+              <View className="flex-row flex-wrap items-center justify-center gap-1 sm:gap-1.5">
                 {emojiList.map((emoji, index) => (
                   <Pressable
                     key={index}
                     accessibilityRole="button"
                     accessibilityLabel={t.results.inspectCardA11y(index + 1)}
                     onPress={() => onInspectCard(index)}
-                    className="h-8 w-8 items-center justify-center rounded-lg border border-[#1E293B] bg-[#090D16] hover:border-slate-500 active:scale-95">
-                    <Text className="text-base">{emoji}</Text>
+                    className="h-7 w-6 items-center justify-center rounded-md border border-[#1E293B] bg-[#090D16] hover:border-slate-500 active:scale-95 sm:h-7 sm:w-7 sm:rounded-lg">
+                    <Text className="text-xs sm:text-sm">{emoji}</Text>
                   </Pressable>
                 ))}
               </View>
             </View>
 
-            {/* Copied / Failed Toast */}
+            {/* Copied Toast / Manual Copy Fallback */}
             {toastStatus === 'copied' && (
               <View className="flex-row items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3 py-2">
                 <Check size={15} color="#34D399" />
@@ -775,14 +805,35 @@ export function ResultsModal({
                 </Text>
               </View>
             )}
-            {toastStatus === 'failed' && (
-              <View className="flex-row items-center justify-center gap-2 rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 py-2">
-                <AlertCircle size={15} color="#FB7185" />
-                <Text className="text-xs font-extrabold text-rose-200">
-                  {t.results.clipboardFailedToast}
+            {manualShareText ? (
+              <View className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3">
+                <View className="mb-1.5 flex-row items-center justify-between gap-2">
+                  <View className="flex-row items-center gap-1.5">
+                    <AlertCircle size={14} color="#FBBF24" />
+                    <Text className="text-xs font-extrabold text-amber-200">
+                      {t.results.manualCopyTitle}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t.results.manualCopyDismissA11y}
+                    onPress={() => setManualShareEntry(null)}
+                    className="rounded-full bg-white/10 p-1 hover:bg-white/20">
+                    <X size={13} color="#FDE68A" />
+                  </Pressable>
+                </View>
+                <Text className="mb-2 text-[11px] leading-4 text-amber-100/85">
+                  {t.results.manualCopyHint}
                 </Text>
+                <TextInput
+                  value={manualShareText}
+                  editable={false}
+                  multiline
+                  selectTextOnFocus
+                  className="rounded-xl border border-amber-400/25 bg-[#090D16] px-3 py-2.5 text-xs leading-5 text-slate-100"
+                />
               </View>
-            )}
+            ) : null}
 
             {/* Primary Share Button + Inspect / Home Actions */}
             <View className="gap-2.5">
@@ -873,10 +924,8 @@ export function ResultsModal({
                   const guess = guesses[idx];
                   const pts = pointsByCard[idx];
                   const timeMs = answerTimesMs[idx];
-                  const isTie = matchup.track_a.popularity === matchup.track_b.popularity;
-                  const answerLabel = isTie
-                    ? t.results.answerTieShort
-                    : matchup.correct_direction === 'UP'
+                  const answerLabel =
+                    matchup.correct_direction === 'UP'
                       ? t.results.answerHigherShort
                       : t.results.answerLowerShort;
 

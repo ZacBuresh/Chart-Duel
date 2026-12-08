@@ -50,6 +50,17 @@ body {
     overflow: hidden;
   }
 
+  #root {
+    background-image:
+      radial-gradient(ellipse 70% 50% at 15% 12%, rgba(16, 185, 129, 0.08), transparent 60%),
+      radial-gradient(ellipse 65% 50% at 85% 88%, rgba(139, 92, 246, 0.09), transparent 60%);
+  }
+
+  .cd-ssr-mobile {
+    opacity: 0 !important;
+    visibility: hidden !important;
+  }
+
   * {
     scrollbar-width: thin;
     scrollbar-color: #334155 transparent;

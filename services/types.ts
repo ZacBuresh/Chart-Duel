@@ -70,6 +70,34 @@ export function getLocalIsoDate(): string {
   return `${year}-${month}-${day}`;
 }
 
+export function isDeezerPreviewUrl(url?: string | null): boolean {
+  if (!url) return false;
+  return /dzcdn\.net|deezer\.com|hdnea=/i.test(url);
+}
+
+/**
+ * Extracts the Unix expiration timestamp (in milliseconds) from a signed Deezer
+ * preview URL's `hdnea=exp=<seconds>` token, or null if none is present.
+ */
+export function parseDeezerPreviewExpiryMs(url?: string | null): number | null {
+  if (!url || !isDeezerPreviewUrl(url)) return null;
+  const match = url.match(/(?:hdnea=[^&]*?|[?&~])exp=(\d{9,12})/i);
+  if (!match) return null;
+  const expSeconds = Number(match[1]);
+  if (!Number.isFinite(expSeconds) || expSeconds <= 0) return null;
+  return expSeconds * 1000;
+}
+
+export function isExpiredDeezerPreviewUrl(
+  url?: string | null,
+  bufferMs = 60_000,
+  nowMs: number = Date.now()
+): boolean {
+  const expMs = parseDeezerPreviewExpiryMs(url);
+  if (expMs === null) return false;
+  return nowMs + bufferMs >= expMs;
+}
+
 export interface Track {
   id: string;
   spotify_id: string;
@@ -102,4 +130,8 @@ export interface DailyClash {
   category: DuelCategory;
   theme_title: string;
   matchups: Matchup[];
+}
+
+export function hasAdjacentEqualPopularity(matchups: readonly Matchup[]): boolean {
+  return matchups.some((matchup) => matchup.track_a.popularity === matchup.track_b.popularity);
 }

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Linking, Platform, Pressable, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   Clock,
   Disc3,
@@ -35,6 +37,10 @@ interface TrackCardProps {
   snippetProgress?: number;
   onToggleSnippet?: () => void;
   desktopLayout?: TrackCardDesktopLayout;
+  anchorPopularity?: number;
+  onGuess?: (direction: 'UP' | 'DOWN') => void;
+  canGuess?: boolean;
+  showExternalLink?: boolean;
 }
 
 function formatDuration(durationMs?: number): string | null {
@@ -55,14 +61,20 @@ export function TrackCard({
   snippetProgress = 0,
   onToggleSnippet,
   desktopLayout,
+  anchorPopularity,
+  onGuess,
+  canGuess = false,
+  showExternalLink = false,
 }: TrackCardProps) {
-  const { t, formatNumber } = useI18n();
+  const { language, t, formatNumber } = useI18n();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const imageFailed = failedUrl === track.album_art_url;
 
   const isAnchor = role === 'anchor';
   const showScore = isAnchor || revealed;
   const isFeedbackChallenger = !isAnchor && revealed;
+  const showEmbeddedGuess =
+    !isAnchor && !revealed && typeof anchorPopularity === 'number' && Boolean(onGuess);
   const isCorrect = outcome === 'correct';
   const isTimeout = outcome === 'timeout';
   const hasSnippet = Boolean(track.preview_url && onToggleSnippet);
@@ -216,7 +228,9 @@ export function TrackCard({
             gap: scalePx(18, scale, 12, 24),
           }}>
           {/* Top Row: Role Pill + Explicit + Outcome / Spotify Link */}
-          <View className="flex-row items-center justify-between gap-2">
+          <View
+            style={{ height: scalePx(30, scale, 26, 36) }}
+            className="flex-row items-center justify-between gap-2">
             <View className="flex-row items-center gap-2">
               <View
                 className={`flex-row items-center gap-2 rounded-full border px-3.5 py-1 ${
@@ -280,7 +294,7 @@ export function TrackCard({
                       : t.trackCard.wrong}
                 </Text>
               </View>
-            ) : showScore && track.spotify_url ? (
+            ) : showExternalLink && showScore && track.spotify_url ? (
               <Pressable
                 accessibilityRole="link"
                 accessibilityLabel={t.trackCard.openTrackA11y(track.title)}
@@ -397,89 +411,203 @@ export function TrackCard({
             </View>
           </View>
 
-          {/* Bottom Hero Stage: Spotlight Popularity Box */}
-          <View
-            accessible
-            accessibilityLabel={
-              showScore
-                ? t.trackCard.popularityRevealed(track.popularity)
-                : t.trackCard.popularityHidden
-            }
-            style={{
-              paddingHorizontal: scalePx(20, scale, 14, 26),
-              paddingVertical: scalePx(16, scale, 12, 22),
-              gap: scalePx(16, scale, 12, 22),
-            }}
-            className={`flex-row items-center justify-between rounded-2xl border ${scoreBoxClass}`}>
-            <View className="min-w-0 flex-1 gap-2.5">
-              <View className="flex-row items-center gap-2">
-                {showScore ? (
-                  <Flame size={scalePx(18, scale, 15, 22)} color={scoreIconColor} />
-                ) : (
-                  <HelpCircle size={scalePx(18, scale, 15, 22)} color={scoreIconColor} />
-                )}
-                <Text
-                  style={{ fontSize: scalePx(13, scale, 11, 16) }}
-                  className={`font-black uppercase tracking-wider ${scoreLabelClass}`}
-                  numberOfLines={1}>
-                  {t.trackCard.popularityLabel}
-                </Text>
-              </View>
-
-              {/* Popularity 0–100 Visual Scale Bar */}
-              <View
-                style={{ height: scalePx(12, scale, 10, 15) }}
-                className="w-full overflow-hidden rounded-full bg-white/10">
-                {showScore ? (
-                  <View
-                    className={`h-full rounded-full ${meterFillClass}`}
-                    style={{ width: `${popularityPercent}%` }}
-                  />
-                ) : (
-                  <View className="h-full w-full flex-row items-center justify-evenly px-1.5">
-                    <View className="h-1.5 flex-1 rounded-full bg-amber-300/35" />
-                    <View className="mx-1.5 h-1.5 flex-1 rounded-full bg-amber-300/20" />
-                    <View className="h-1.5 flex-1 rounded-full bg-amber-300/35" />
-                    <View className="mx-1.5 h-1.5 flex-1 rounded-full bg-amber-300/20" />
-                    <View className="h-1.5 flex-1 rounded-full bg-amber-300/35" />
-                  </View>
-                )}
-              </View>
-            </View>
-
-            {/* Highlighted Spotlight Score Pill */}
+          {/* Bottom Hero Stage: Embedded Challenger Decision Buttons OR Spotlight Popularity Box */}
+          {showEmbeddedGuess && typeof anchorPopularity === 'number' && onGuess ? (
             <View
-              className={`shrink-0 flex-row items-baseline rounded-2xl border ${scoreHighlightClass}`}
               style={{
-                paddingHorizontal: scalePx(16, scale, 12, 22),
-                paddingVertical: scalePx(8, scale, 6, 12),
-                shadowColor: scoreGlowColor,
-                shadowOffset: { width: 0, height: 0 },
-                shadowOpacity: 0.55,
-                shadowRadius: 14,
-                elevation: 8,
-              }}>
-              <Text
-                className={`font-black tracking-tight ${scoreNumberClass}`}
-                style={{
-                  fontSize: scoreFontSize,
-                  lineHeight: scoreLineHeight,
-                  fontVariant: ['tabular-nums'],
-                  textShadowColor: 'rgba(9, 13, 22, 0.45)',
-                  textShadowOffset: { width: 0, height: 2 },
-                  textShadowRadius: 6,
-                }}>
-                {showScore ? track.popularity : '???'}
-              </Text>
-              {showScore && (
-                <Text
-                  style={{ fontSize: scalePx(17, scale, 14, 21) }}
-                  className={`ml-1 font-extrabold ${scoreOutOfClass}`}>
-                  /100
-                </Text>
-              )}
+                paddingHorizontal: scalePx(18, scale, 12, 24),
+                paddingVertical: scalePx(12, scale, 9, 16),
+                gap: scalePx(10, scale, 7, 12),
+                height: scalePx(132, scale, 112, 158),
+              }}
+              className={`rounded-2xl border ${scoreBoxClass}`}>
+              <View className="flex-row items-center justify-between gap-2">
+                <View className="flex-row items-center gap-2">
+                  <HelpCircle size={scalePx(17, scale, 14, 21)} color={scoreIconColor} />
+                  <Text
+                    style={{ fontSize: scalePx(13, scale, 11, 15) }}
+                    className={`font-black uppercase tracking-wider ${scoreLabelClass}`}
+                    numberOfLines={1}>
+                    {t.trackCard.popularityLabel}
+                  </Text>
+                </View>
+
+                <View className="rounded-full border border-violet-400/45 bg-violet-500/20 px-2.5 py-0.5">
+                  <Text
+                    style={{
+                      fontSize: scalePx(12, scale, 11, 14),
+                      fontVariant: ['tabular-nums'],
+                    }}
+                    className="font-extrabold text-violet-200">
+                    {t.trackCard.vsAnchorScore(anchorPopularity)}
+                  </Text>
+                </View>
+              </View>
+
+              <View
+                style={{ gap: scalePx(12, scale, 8, 16) }}
+                className="flex-1 flex-row">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.trackCard.moreA11y(track.title, anchorPopularity)}
+                  disabled={!canGuess}
+                  onPress={() => onGuess('UP')}
+                  style={{
+                    paddingHorizontal: scalePx(12, scale, 8, 16),
+                  }}
+                  className={`flex-1 items-center justify-center rounded-2xl border-b-4 border-emerald-700 bg-[#22C55E] active:translate-y-0.5 ${
+                    !canGuess ? 'opacity-60' : 'hover:bg-[#16A34A]'
+                  }`}>
+                  <View className="flex-row items-center gap-1.5">
+                    <ArrowUp size={scalePx(19, scale, 16, 23)} color="#052E16" strokeWidth={3} />
+                    <Text
+                      style={{ fontSize: scalePx(19, scale, 15, 24) }}
+                      className="font-black leading-tight tracking-wide text-[#052E16]">
+                      {t.trackCard.moreButtonTitle}
+                    </Text>
+                    {isWideCard && (
+                      <View className="ml-0.5 rounded-md bg-[#052E16]/15 px-1.5 py-0.5">
+                        <Text
+                          style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                          className="font-mono font-black text-[#052E16]">
+                          {language === 'fr' ? '↑ / Z' : '↑ / W'}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: scalePx(13, scale, 11, 15),
+                      fontVariant: ['tabular-nums'],
+                    }}
+                    className="mt-0.5 font-extrabold leading-tight text-[#052E16]/85">
+                    {t.trackCard.thanScoreSublabel(anchorPopularity)}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.trackCard.lessA11y(track.title, anchorPopularity)}
+                  disabled={!canGuess}
+                  onPress={() => onGuess('DOWN')}
+                  style={{
+                    paddingHorizontal: scalePx(12, scale, 8, 16),
+                  }}
+                  className={`flex-1 items-center justify-center rounded-2xl border-b-4 border-rose-800 bg-rose-500 active:translate-y-0.5 ${
+                    !canGuess ? 'opacity-60' : 'hover:bg-rose-600'
+                  }`}>
+                  <View className="flex-row items-center gap-1.5">
+                    <ArrowDown size={scalePx(19, scale, 16, 23)} color="#FFFFFF" strokeWidth={3} />
+                    <Text
+                      style={{ fontSize: scalePx(19, scale, 15, 24) }}
+                      className="font-black leading-tight tracking-wide text-white">
+                      {t.trackCard.lessButtonTitle}
+                    </Text>
+                    {isWideCard && (
+                      <View className="ml-0.5 rounded-md bg-black/20 px-1.5 py-0.5">
+                        <Text
+                          style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                          className="font-mono font-black text-rose-100">
+                          ↓ / S
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: scalePx(13, scale, 11, 15),
+                      fontVariant: ['tabular-nums'],
+                    }}
+                    className="mt-0.5 font-extrabold leading-tight text-rose-100">
+                    {t.trackCard.thanScoreSublabel(anchorPopularity)}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
-          </View>
+          ) : (
+            <View
+              accessible
+              accessibilityLabel={
+                showScore
+                  ? t.trackCard.popularityRevealed(track.popularity)
+                  : t.trackCard.popularityHidden
+              }
+              style={{
+                paddingHorizontal: scalePx(20, scale, 14, 26),
+                gap: scalePx(16, scale, 12, 22),
+                height: scalePx(132, scale, 112, 158),
+              }}
+              className={`flex-row items-center justify-between rounded-2xl border ${scoreBoxClass}`}>
+              <View className="min-w-0 flex-1 gap-2.5">
+                <View className="flex-row items-center gap-2">
+                  {showScore ? (
+                    <Flame size={scalePx(18, scale, 15, 22)} color={scoreIconColor} />
+                  ) : (
+                    <HelpCircle size={scalePx(18, scale, 15, 22)} color={scoreIconColor} />
+                  )}
+                  <Text
+                    style={{ fontSize: scalePx(13, scale, 11, 16) }}
+                    className={`font-black uppercase tracking-wider ${scoreLabelClass}`}
+                    numberOfLines={1}>
+                    {t.trackCard.popularityLabel}
+                  </Text>
+                </View>
+
+                {/* Popularity 0–100 Visual Scale Bar */}
+                <View
+                  style={{ height: scalePx(12, scale, 10, 15) }}
+                  className="w-full overflow-hidden rounded-full bg-white/10">
+                  {showScore ? (
+                    <View
+                      className={`h-full rounded-full ${meterFillClass}`}
+                      style={{ width: `${popularityPercent}%` }}
+                    />
+                  ) : (
+                    <View className="h-full w-full flex-row items-center justify-evenly px-1.5">
+                      <View className="h-1.5 flex-1 rounded-full bg-amber-300/35" />
+                      <View className="mx-1.5 h-1.5 flex-1 rounded-full bg-amber-300/20" />
+                      <View className="h-1.5 flex-1 rounded-full bg-amber-300/35" />
+                      <View className="mx-1.5 h-1.5 flex-1 rounded-full bg-amber-300/20" />
+                      <View className="h-1.5 flex-1 rounded-full bg-amber-300/35" />
+                    </View>
+                  )}
+                </View>
+              </View>
+
+              {/* Highlighted Spotlight Score Pill */}
+              <View
+                className={`shrink-0 flex-row items-baseline rounded-2xl border ${scoreHighlightClass}`}
+                style={{
+                  paddingHorizontal: scalePx(16, scale, 12, 22),
+                  paddingVertical: scalePx(8, scale, 6, 12),
+                  shadowColor: scoreGlowColor,
+                  shadowOffset: { width: 0, height: 0 },
+                  shadowOpacity: 0.55,
+                  shadowRadius: 14,
+                  elevation: 8,
+                }}>
+                <Text
+                  className={`font-black tracking-tight ${scoreNumberClass}`}
+                  style={{
+                    fontSize: scoreFontSize,
+                    lineHeight: scoreLineHeight,
+                    fontVariant: ['tabular-nums'],
+                    textShadowColor: 'rgba(9, 13, 22, 0.45)',
+                    textShadowOffset: { width: 0, height: 2 },
+                    textShadowRadius: 6,
+                  }}>
+                  {showScore ? track.popularity : '???'}
+                </Text>
+                {showScore && (
+                  <Text
+                    style={{ fontSize: scalePx(17, scale, 14, 21) }}
+                    className={`ml-1 font-extrabold ${scoreOutOfClass}`}>
+                    /100
+                  </Text>
+                )}
+              </View>
+            </View>
+          )}
         </View>
 
         {/* Sleek Snippet Progress Strip pinned to bottom edge when playing */}
@@ -536,7 +664,7 @@ export function TrackCard({
       {/* Main Card Content — compact height with clean seam clearance (pb-9 top card, pt-9 bottom card) for the VS disc */}
       <View className={`gap-3 px-4 ${isAnchor ? 'pt-3 pb-9' : 'pt-9 pb-3'}`}>
         {/* Top Row: Role Pill (far left) + Status / Listen Link (far right) */}
-        <View className="flex-row items-center justify-between gap-2">
+        <View className="h-6 flex-row items-center justify-between gap-2">
           <View className="flex-row items-center gap-1.5">
             <View
               className={`flex-row items-center gap-1.5 rounded-full border px-2.5 py-0.5 ${
@@ -594,7 +722,7 @@ export function TrackCard({
                     : t.trackCard.wrong}
               </Text>
             </View>
-          ) : showScore && track.spotify_url ? (
+          ) : showExternalLink && showScore && track.spotify_url ? (
             <Pressable
               accessibilityRole="link"
               accessibilityLabel={t.trackCard.openTrackA11y(track.title)}
@@ -670,74 +798,142 @@ export function TrackCard({
           )}
         </View>
 
-        {/* Bottom Hero Stage: Same-size Popularity Box with Highlighted Spotlight Score */}
-        <View
-          accessible
-          accessibilityLabel={
-            showScore
-              ? t.trackCard.popularityRevealed(track.popularity)
-              : t.trackCard.popularityHidden
-          }
-          className={`flex-row items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 sm:px-4 sm:py-3 ${scoreBoxClass}`}>
-          <View className="min-w-0 flex-1 gap-2">
-            <View className="flex-row items-center gap-1.5">
-              {showScore ? (
-                <Flame size={15} color={scoreIconColor} />
-              ) : (
-                <HelpCircle size={15} color={scoreIconColor} />
-              )}
-              <Text
-                className={`text-[11px] font-black uppercase tracking-wider sm:text-xs ${scoreLabelClass}`}
-                numberOfLines={1}>
-                {t.trackCard.popularityLabel}
-              </Text>
-            </View>
-
-            {/* Popularity 0–100 Visual Scale Bar */}
-            <View className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
-              {showScore ? (
-                <View
-                  className={`h-full rounded-full ${meterFillClass}`}
-                  style={{ width: `${popularityPercent}%` }}
-                />
-              ) : (
-                <View className="h-full w-full flex-row items-center justify-evenly px-1">
-                  <View className="h-1 flex-1 rounded-full bg-amber-300/35" />
-                  <View className="mx-1 h-1 flex-1 rounded-full bg-amber-300/20" />
-                  <View className="h-1 flex-1 rounded-full bg-amber-300/35" />
-                  <View className="mx-1 h-1 flex-1 rounded-full bg-amber-300/20" />
-                  <View className="h-1 flex-1 rounded-full bg-amber-300/35" />
-                </View>
-              )}
-            </View>
-          </View>
-
-          {/* Highlighted Spotlight Score Pill */}
+        {/* Bottom Hero Stage: Embedded Challenger Decision Buttons OR Spotlight Popularity Box */}
+        {showEmbeddedGuess && typeof anchorPopularity === 'number' && onGuess ? (
           <View
-            className={`shrink-0 flex-row items-baseline rounded-xl border px-3 py-1 ${scoreHighlightClass}`}
-            style={{
-              shadowColor: scoreGlowColor,
-              shadowOffset: { width: 0, height: 0 },
-              shadowOpacity: 0.55,
-              shadowRadius: 12,
-              elevation: 8,
-            }}>
-            <Text
-              className={`text-5xl font-black tracking-tight sm:text-[54px] ${scoreNumberClass}`}
-              style={{
-                fontVariant: ['tabular-nums'],
-                lineHeight: 54,
-                textShadowColor: 'rgba(9, 13, 22, 0.45)',
-                textShadowOffset: { width: 0, height: 2 },
-                textShadowRadius: 6,
-              }}>
-              {showScore ? track.popularity : '???'}
-            </Text>
-            {showScore && (
-              <Text className={`ml-0.5 text-sm font-extrabold ${scoreOutOfClass}`}>/100</Text>
-            )}
+            className={`h-[104px] gap-1.5 overflow-hidden rounded-2xl border px-3 py-2 sm:h-[110px] sm:gap-2 sm:px-3.5 sm:py-2.5 ${scoreBoxClass}`}>
+            <View className="h-[18px] flex-row items-center justify-between gap-2">
+              <View className="flex-row items-center gap-1.5">
+                <HelpCircle size={14} color={scoreIconColor} />
+                <Text
+                  className={`text-[11px] font-black uppercase tracking-wider sm:text-xs ${scoreLabelClass}`}
+                  numberOfLines={1}>
+                  {t.trackCard.popularityLabel}
+                </Text>
+              </View>
+
+              <View className="h-[18px] justify-center rounded-full border border-violet-400/45 bg-violet-500/20 px-2">
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className="text-[11px] font-extrabold leading-none text-violet-200">
+                  {t.trackCard.vsAnchorScore(anchorPopularity)}
+                </Text>
+              </View>
+            </View>
+
+            <View className="flex-1 flex-row gap-2.5">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.trackCard.moreA11y(track.title, anchorPopularity)}
+                disabled={!canGuess}
+                onPress={() => onGuess('UP')}
+                className={`flex-1 items-center justify-center rounded-xl border-b-4 border-emerald-700 bg-[#22C55E] px-2.5 active:translate-y-0.5 ${
+                  !canGuess ? 'opacity-60' : 'hover:bg-[#16A34A]'
+                }`}>
+                <View className="flex-row items-center gap-1">
+                  <ArrowUp size={15} color="#052E16" strokeWidth={3} />
+                  <Text className="text-[15px] font-black leading-tight tracking-wide text-[#052E16]">
+                    {t.trackCard.moreButtonTitle}
+                  </Text>
+                </View>
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className="text-[11px] font-extrabold leading-tight text-[#052E16]/85">
+                  {t.trackCard.thanScoreSublabel(anchorPopularity)}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.trackCard.lessA11y(track.title, anchorPopularity)}
+                disabled={!canGuess}
+                onPress={() => onGuess('DOWN')}
+                className={`flex-1 items-center justify-center rounded-xl border-b-4 border-rose-800 bg-rose-500 px-2.5 active:translate-y-0.5 ${
+                  !canGuess ? 'opacity-60' : 'hover:bg-rose-600'
+                }`}>
+                <View className="flex-row items-center gap-1">
+                  <ArrowDown size={15} color="#FFFFFF" strokeWidth={3} />
+                  <Text className="text-[15px] font-black leading-tight tracking-wide text-white">
+                    {t.trackCard.lessButtonTitle}
+                  </Text>
+                </View>
+                <Text
+                  style={{ fontVariant: ['tabular-nums'] }}
+                  className="text-[11px] font-extrabold leading-tight text-rose-100">
+                  {t.trackCard.thanScoreSublabel(anchorPopularity)}
+                </Text>
+              </Pressable>
+            </View>
           </View>
-        </View>
+        ) : (
+          <View
+            accessible
+            accessibilityLabel={
+              showScore
+                ? t.trackCard.popularityRevealed(track.popularity)
+                : t.trackCard.popularityHidden
+            }
+            className={`h-[104px] flex-row items-center justify-between gap-3 rounded-2xl border px-3.5 sm:h-[110px] sm:px-4 ${scoreBoxClass}`}>
+            <View className="min-w-0 flex-1 gap-2">
+              <View className="flex-row items-center gap-1.5">
+                {showScore ? (
+                  <Flame size={15} color={scoreIconColor} />
+                ) : (
+                  <HelpCircle size={15} color={scoreIconColor} />
+                )}
+                <Text
+                  className={`text-[11px] font-black uppercase tracking-wider sm:text-xs ${scoreLabelClass}`}
+                  numberOfLines={1}>
+                  {t.trackCard.popularityLabel}
+                </Text>
+              </View>
+
+              {/* Popularity 0–100 Visual Scale Bar */}
+              <View className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                {showScore ? (
+                  <View
+                    className={`h-full rounded-full ${meterFillClass}`}
+                    style={{ width: `${popularityPercent}%` }}
+                  />
+                ) : (
+                  <View className="h-full w-full flex-row items-center justify-evenly px-1">
+                    <View className="h-1 flex-1 rounded-full bg-amber-300/35" />
+                    <View className="mx-1 h-1 flex-1 rounded-full bg-amber-300/20" />
+                    <View className="h-1 flex-1 rounded-full bg-amber-300/35" />
+                    <View className="mx-1 h-1 flex-1 rounded-full bg-amber-300/20" />
+                    <View className="h-1 flex-1 rounded-full bg-amber-300/35" />
+                  </View>
+                )}
+              </View>
+            </View>
+
+            {/* Highlighted Spotlight Score Pill */}
+            <View
+              className={`shrink-0 flex-row items-baseline rounded-xl border px-3 py-1 ${scoreHighlightClass}`}
+              style={{
+                shadowColor: scoreGlowColor,
+                shadowOffset: { width: 0, height: 0 },
+                shadowOpacity: 0.55,
+                shadowRadius: 12,
+                elevation: 8,
+              }}>
+              <Text
+                className={`text-5xl font-black tracking-tight sm:text-[54px] ${scoreNumberClass}`}
+                style={{
+                  fontVariant: ['tabular-nums'],
+                  lineHeight: 54,
+                  textShadowColor: 'rgba(9, 13, 22, 0.45)',
+                  textShadowOffset: { width: 0, height: 2 },
+                  textShadowRadius: 6,
+                }}>
+                {showScore ? track.popularity : '???'}
+              </Text>
+              {showScore && (
+                <Text className={`ml-0.5 text-sm font-extrabold ${scoreOutOfClass}`}>/100</Text>
+              )}
+            </View>
+          </View>
+        )}
       </View>
 
       {/* Sleek Snippet Progress Strip pinned to bottom edge when playing */}

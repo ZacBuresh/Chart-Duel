@@ -113,18 +113,13 @@ export interface TranslationDictionary {
     retryLoadA11y: string;
     retryLoadCta: string;
     vsBadge: string;
-    higherButton: string;
-    higherA11y: string;
-    lowerButton: string;
-    lowerA11y: string;
     playShortcuts: string;
     yourPickLabel: string;
     answerLabel: string;
     speedLabel: string;
-    pickHigher: string;
-    pickLower: string;
+    pickMore: string;
+    pickLess: string;
     pickTimedOut: string;
-    answerTie: string;
     prevButton: string;
     prevCardA11y: string;
     resultsButton: string;
@@ -146,6 +141,12 @@ export interface TranslationDictionary {
     popularityLabel: string;
     popularityRevealed: (popularity: number) => string;
     popularityHidden: string;
+    vsAnchorScore: (anchorPopularity: number) => string;
+    moreButtonTitle: string;
+    lessButtonTitle: string;
+    thanScoreSublabel: (anchorPopularity: number) => string;
+    moreA11y: (title: string, anchorPopularity: number) => string;
+    lessA11y: (title: string, anchorPopularity: number) => string;
     pausePreviewA11y: (title: string) => string;
     playPreviewA11y: (title: string) => string;
     snippetPlaying: string;
@@ -176,6 +177,9 @@ export interface TranslationDictionary {
     inspectCardA11y: (cardNumber: number) => string;
     copiedToast: string;
     clipboardFailedToast: string;
+    manualCopyTitle: string;
+    manualCopyHint: string;
+    manualCopyDismissA11y: string;
     copiedScorecard: string;
     shareResultsButton: string;
     shareResultsA11y: string;
@@ -198,7 +202,6 @@ export interface TranslationDictionary {
     wrong: string;
     answerPrefixShort: string;
     answerPrefixFull: string;
-    answerTieShort: string;
     answerHigherShort: string;
     answerLowerShort: string;
     hitLabel: string;
@@ -231,7 +234,6 @@ export interface TranslationDictionary {
     lowerTitle: string;
     lowerBody: string;
     desktopLowerBody: string;
-    tieNote: string;
     speedTitle: string;
     speedBody: string;
     scoreTitle: string;
@@ -367,18 +369,13 @@ const en: TranslationDictionary = {
     retryLoadA11y: 'Retry Loading Deck',
     retryLoadCta: 'Retry Live Fetch',
     vsBadge: 'VS',
-    higherButton: 'HIGHER 📈',
-    higherA11y: 'HIGHER',
-    lowerButton: 'LOWER 📉',
-    lowerA11y: 'LOWER',
-    playShortcuts: 'Shortcuts: ↑ / W for HIGHER • ↓ / S for LOWER',
+    playShortcuts: 'Shortcuts: ↑ / W for MORE • ↓ / S for LESS',
     yourPickLabel: 'Your Pick',
     answerLabel: 'Answer',
     speedLabel: 'Speed',
-    pickHigher: 'HIGHER 📈',
-    pickLower: 'LOWER 📉',
+    pickMore: 'MORE 📈',
+    pickLess: 'LESS 📉',
     pickTimedOut: 'Timed Out ⏱️',
-    answerTie: 'Tie (Both Count)',
     prevButton: 'Prev',
     prevCardA11y: 'Previous Card',
     resultsButton: 'Results',
@@ -400,6 +397,14 @@ const en: TranslationDictionary = {
     popularityLabel: 'Popularity',
     popularityRevealed: (popularity) => `Popularity: ${popularity}/100`,
     popularityHidden: 'Popularity: ???',
+    vsAnchorScore: (anchorPopularity) => `vs. ${anchorPopularity}/100`,
+    moreButtonTitle: 'MORE',
+    lessButtonTitle: 'LESS',
+    thanScoreSublabel: (anchorPopularity) => `than ${anchorPopularity}`,
+    moreA11y: (title, anchorPopularity) =>
+      `More than ${anchorPopularity}: guess ${title} is more popular`,
+    lessA11y: (title, anchorPopularity) =>
+      `Less than ${anchorPopularity}: guess ${title} is less popular`,
     pausePreviewA11y: (title) => `Pause ${title} preview`,
     playPreviewA11y: (title) => `Play ${title} preview`,
     snippetPlaying: 'Playing',
@@ -461,6 +466,9 @@ const en: TranslationDictionary = {
     inspectCardA11y: (cardNumber) => `Inspect card ${cardNumber}`,
     copiedToast: 'Copied to clipboard!',
     clipboardFailedToast: 'Could not copy automatically — please check browser permissions.',
+    manualCopyTitle: 'Copy your scorecard manually',
+    manualCopyHint: 'Clipboard access is restricted here. Select the text below to copy it.',
+    manualCopyDismissA11y: 'Close manual copy box',
     copiedScorecard: 'Copied Scorecard!',
     shareResultsButton: 'Share Results 📋',
     shareResultsA11y: 'Share Results',
@@ -475,8 +483,8 @@ const en: TranslationDictionary = {
     vsSeparator: 'vs',
     inspectRoundA11y: (roundNumber, trackA, trackB) =>
       `Inspect round ${roundNumber}: ${trackA} vs ${trackB}`,
-    pickedHigher: 'Picked HIGHER',
-    pickedLower: 'Picked LOWER',
+    pickedHigher: 'Picked MORE',
+    pickedLower: 'Picked LESS',
     timedOut: 'Timed Out',
     timedOutZeroPts: 'Timed Out (0 pts)',
     wrongGuessZeroPts: 'Wrong Guess (0 pts)',
@@ -484,9 +492,8 @@ const en: TranslationDictionary = {
     wrong: 'Wrong',
     answerPrefixShort: 'Ans:',
     answerPrefixFull: 'Answer:',
-    answerTieShort: 'TIE',
-    answerHigherShort: 'HIGHER',
-    answerLowerShort: 'LOWER',
+    answerHigherShort: 'MORE',
+    answerLowerShort: 'LESS',
     hitLabel: 'Hit',
     mobileTeaserTitle: 'Mobile Sneak Peek',
     mobileTeaserBody:
@@ -501,23 +508,22 @@ const en: TranslationDictionary = {
     title: 'How to Play',
     closeA11y: 'Close modal',
     subtitle:
-      'Two songs go head-to-head. Pick if the bottom song’s popularity is higher or lower.',
+      'Two songs go head-to-head. Guess if the bottom Challenger song has more or less popularity than the top song.',
     desktopSubtitle:
-      'Two songs go head-to-head. Pick if the Challenger song (right) has higher or lower popularity.',
-    higherTitle: 'HIGHER',
-    higherBody: 'Bottom song is more popular',
-    desktopHigherBody: 'Challenger song (right) is more popular',
-    lowerTitle: 'LOWER',
-    lowerBody: 'Bottom song is less popular',
-    desktopLowerBody: 'Challenger song (right) is less popular',
-    tieNote: 'Ties count as correct for both.',
+      'Two songs go head-to-head. Guess if the Challenger song (right) has more or less popularity than the Anchor.',
+    higherTitle: 'MORE',
+    higherBody: 'Challenger (bottom) is more popular',
+    desktopHigherBody: 'Challenger (right) is more popular',
+    lowerTitle: 'LESS',
+    lowerBody: 'Challenger (bottom) is less popular',
+    desktopLowerBody: 'Challenger (right) is less popular',
     speedTitle: '10s Timer w/ Combo Multipliers',
     speedBody: 'Answer faster for more points. Correct guesses in a row grow your combo multiplier.',
     scoreTitle: '10 Rounds • 10,000 Max',
     scoreBody: 'Go 10/10 for S-Rank across 4 daily categories.',
     dailyTitle: '1 Run per Category Daily',
     dailyBody: 'No replays once finished, but you can review every card.',
-    shortcutsHint: 'Keys: ↑ / W Higher • ↓ / S Lower • ← / → Review',
+    shortcutsHint: 'Keys: ↑ / W More • ↓ / S Less • ← / → Review',
     gotItButton: 'Got It',
   },
   feedback: {
@@ -672,18 +678,13 @@ const es: TranslationDictionary = {
     retryLoadA11y: 'Reintentar cargar el mazo',
     retryLoadCta: 'Reintentar carga',
     vsBadge: 'CONTRA',
-    higherButton: 'MÁS ALTO 📈',
-    higherA11y: 'MÁS ALTO',
-    lowerButton: 'MÁS BAJO 📉',
-    lowerA11y: 'MÁS BAJO',
-    playShortcuts: 'Atajos: ↑ / W para MÁS ALTO • ↓ / S para MÁS BAJO',
+    playShortcuts: 'Atajos: ↑ / W para MÁS • ↓ / S para MENOS',
     yourPickLabel: 'Tu elección',
     answerLabel: 'Respuesta',
     speedLabel: 'Tiempo',
-    pickHigher: 'MÁS ALTO 📈',
-    pickLower: 'MÁS BAJO 📉',
+    pickMore: 'MÁS 📈',
+    pickLess: 'MENOS 📉',
     pickTimedOut: 'Sin tiempo ⏱️',
-    answerTie: 'Empate (ambas valen)',
     prevButton: 'Ant.',
     prevCardA11y: 'Carta anterior',
     resultsButton: 'Resultados',
@@ -705,6 +706,14 @@ const es: TranslationDictionary = {
     popularityLabel: 'Popularidad',
     popularityRevealed: (popularity) => `Popularidad: ${popularity}/100`,
     popularityHidden: 'Popularidad: ???',
+    vsAnchorScore: (anchorPopularity) => `vs. ${anchorPopularity}/100`,
+    moreButtonTitle: 'MÁS',
+    lessButtonTitle: 'MENOS',
+    thanScoreSublabel: (anchorPopularity) => `que ${anchorPopularity}`,
+    moreA11y: (title, anchorPopularity) =>
+      `Más que ${anchorPopularity}: apostar que ${title} es más popular`,
+    lessA11y: (title, anchorPopularity) =>
+      `Menos que ${anchorPopularity}: apostar que ${title} es menos popular`,
     pausePreviewA11y: (title) => `Pausar adelanto de ${title}`,
     playPreviewA11y: (title) => `Reproducir adelanto de ${title}`,
     snippetPlaying: 'Sonando',
@@ -766,6 +775,9 @@ const es: TranslationDictionary = {
     inspectCardA11y: (cardNumber) => `Revisar carta ${cardNumber}`,
     copiedToast: '¡Copiado al portapapeles!',
     clipboardFailedToast: 'No se pudo copiar automáticamente — revisa los permisos del navegador.',
+    manualCopyTitle: 'Copia tu resultado manualmente',
+    manualCopyHint: 'El acceso al portapapeles está restringido aquí. Selecciona el texto de abajo para copiarlo.',
+    manualCopyDismissA11y: 'Cerrar cuadro de copia manual',
     copiedScorecard: '¡Resultado copiado!',
     shareResultsButton: 'Compartir resultados 📋',
     shareResultsA11y: 'Compartir resultados',
@@ -780,8 +792,8 @@ const es: TranslationDictionary = {
     vsSeparator: 'contra',
     inspectRoundA11y: (roundNumber, trackA, trackB) =>
       `Revisar ronda ${roundNumber}: ${trackA} contra ${trackB}`,
-    pickedHigher: 'Elegiste MÁS ALTO',
-    pickedLower: 'Elegiste MÁS BAJO',
+    pickedHigher: 'Elegiste MÁS',
+    pickedLower: 'Elegiste MENOS',
     timedOut: 'Sin tiempo',
     timedOutZeroPts: 'Sin tiempo (0 pts)',
     wrongGuessZeroPts: 'Respuesta incorrecta (0 pts)',
@@ -789,9 +801,8 @@ const es: TranslationDictionary = {
     wrong: 'Incorrecto',
     answerPrefixShort: 'Resp.:',
     answerPrefixFull: 'Respuesta:',
-    answerTieShort: 'EMPATE',
-    answerHigherShort: 'MÁS ALTO',
-    answerLowerShort: 'MÁS BAJO',
+    answerHigherShort: 'MÁS',
+    answerLowerShort: 'MENOS',
     hitLabel: 'Acierto',
     mobileTeaserTitle: 'Adelanto móvil',
     mobileTeaserBody:
@@ -805,16 +816,16 @@ const es: TranslationDictionary = {
   howToPlay: {
     title: 'Cómo jugar',
     closeA11y: 'Cerrar ventana',
-    subtitle: 'Dos canciones se enfrentan. Elige si la de abajo tiene más o menos popularidad.',
+    subtitle:
+      'Dos canciones se enfrentan. Adivina si la Retadora (abajo) tiene más o menos popularidad que la de arriba.',
     desktopSubtitle:
-      'Dos canciones se enfrentan. Elige si la Retadora (derecha) tiene más o menos popularidad.',
-    higherTitle: 'MÁS ALTO',
-    higherBody: 'La de abajo es más popular',
+      'Dos canciones se enfrentan. Adivina si la Retadora (derecha) tiene más o menos popularidad que la Base.',
+    higherTitle: 'MÁS',
+    higherBody: 'La Retadora (abajo) es más popular',
     desktopHigherBody: 'La Retadora (derecha) es más popular',
-    lowerTitle: 'MÁS BAJO',
-    lowerBody: 'La de abajo es menos popular',
+    lowerTitle: 'MENOS',
+    lowerBody: 'La Retadora (abajo) es menos popular',
     desktopLowerBody: 'La Retadora (derecha) es menos popular',
-    tieNote: 'Los empates cuentan como acierto.',
     speedTitle: 'Temporizador de 10s con multiplicadores',
     speedBody:
       'Responde rápido para más puntos. Varios aciertos seguidos aumentan tu multiplicador de combo.',
@@ -822,7 +833,7 @@ const es: TranslationDictionary = {
     scoreBody: 'Haz 10/10 para Rango S en 4 categorías diarias.',
     dailyTitle: '1 partida al día por categoría',
     dailyBody: 'Sin repeticiones, pero puedes revisar cada carta.',
-    shortcutsHint: 'Teclas: ↑ / W Más alto • ↓ / S Más bajo • ← / → Revisar',
+    shortcutsHint: 'Teclas: ↑ / W Más • ↓ / S Menos • ← / → Revisar',
     gotItButton: 'Entendido',
   },
   feedback: {
@@ -981,18 +992,13 @@ const fr: TranslationDictionary = {
     retryLoadA11y: 'Réessayer de charger la série',
     retryLoadCta: 'Réessayer',
     vsBadge: 'CONTRE',
-    higherButton: 'PLUS HAUT 📈',
-    higherA11y: 'PLUS HAUT',
-    lowerButton: 'PLUS BAS 📉',
-    lowerA11y: 'PLUS BAS',
-    playShortcuts: 'Raccourcis : ↑ / W / Z pour PLUS HAUT • ↓ / S pour PLUS BAS',
+    playShortcuts: 'Raccourcis : ↑ / W / Z pour PLUS • ↓ / S pour MOINS',
     yourPickLabel: 'Votre choix',
     answerLabel: 'Réponse',
     speedLabel: 'Vitesse',
-    pickHigher: 'PLUS HAUT 📈',
-    pickLower: 'PLUS BAS 📉',
+    pickMore: 'PLUS 📈',
+    pickLess: 'MOINS 📉',
     pickTimedOut: 'Temps écoulé ⏱️',
-    answerTie: 'Égalité (les deux comptent)',
     prevButton: 'Préc.',
     prevCardA11y: 'Carte précédente',
     resultsButton: 'Résultats',
@@ -1014,6 +1020,14 @@ const fr: TranslationDictionary = {
     popularityLabel: 'Popularité',
     popularityRevealed: (popularity) => `Popularité : ${popularity}/100`,
     popularityHidden: 'Popularité : ???',
+    vsAnchorScore: (anchorPopularity) => `vs ${anchorPopularity}/100`,
+    moreButtonTitle: 'PLUS',
+    lessButtonTitle: 'MOINS',
+    thanScoreSublabel: (anchorPopularity) => `que ${anchorPopularity}`,
+    moreA11y: (title, anchorPopularity) =>
+      `Plus que ${anchorPopularity} : deviner que ${title} est plus populaire`,
+    lessA11y: (title, anchorPopularity) =>
+      `Moins que ${anchorPopularity} : deviner que ${title} est moins populaire`,
     pausePreviewA11y: (title) => `Mettre en pause l'extrait de ${title}`,
     playPreviewA11y: (title) => `Écouter l'extrait de ${title}`,
     snippetPlaying: 'En cours',
@@ -1075,6 +1089,9 @@ const fr: TranslationDictionary = {
     inspectCardA11y: (cardNumber) => `Voir la carte ${cardNumber}`,
     copiedToast: 'Copié dans le presse-papiers !',
     clipboardFailedToast: 'Impossible de copier automatiquement — vérifiez les permissions du navigateur.',
+    manualCopyTitle: 'Copiez votre score manuellement',
+    manualCopyHint: 'Le presse-papiers est restreint ici. Sélectionnez le texte ci-dessous pour le copier.',
+    manualCopyDismissA11y: 'Fermer la zone de copie manuelle',
     copiedScorecard: 'Score copié !',
     shareResultsButton: 'Partager les résultats 📋',
     shareResultsA11y: 'Partager les résultats',
@@ -1089,8 +1106,8 @@ const fr: TranslationDictionary = {
     vsSeparator: 'contre',
     inspectRoundA11y: (roundNumber, trackA, trackB) =>
       `Voir la manche ${roundNumber} : ${trackA} contre ${trackB}`,
-    pickedHigher: 'Choisi PLUS HAUT',
-    pickedLower: 'Choisi PLUS BAS',
+    pickedHigher: 'Choisi PLUS',
+    pickedLower: 'Choisi MOINS',
     timedOut: 'Temps écoulé',
     timedOutZeroPts: 'Temps écoulé (0 pt)',
     wrongGuessZeroPts: 'Mauvaise réponse (0 pt)',
@@ -1098,9 +1115,8 @@ const fr: TranslationDictionary = {
     wrong: 'Incorrect',
     answerPrefixShort: 'Rép. :',
     answerPrefixFull: 'Réponse :',
-    answerTieShort: 'ÉGALITÉ',
-    answerHigherShort: 'PLUS HAUT',
-    answerLowerShort: 'PLUS BAS',
+    answerHigherShort: 'PLUS',
+    answerLowerShort: 'MOINS',
     hitLabel: 'Réussi',
     mobileTeaserTitle: 'Aperçu mobile',
     mobileTeaserBody:
@@ -1115,16 +1131,15 @@ const fr: TranslationDictionary = {
     title: 'Comment jouer',
     closeA11y: 'Fermer la fenêtre',
     subtitle:
-      'Deux titres s’affrontent. Choisissez si celui du bas est plus ou moins populaire.',
+      'Deux titres s’affrontent. Devinez si le titre adversaire (en bas) est plus ou moins populaire que celui du haut.',
     desktopSubtitle:
-      'Deux titres s’affrontent. Choisissez si le Challenger (à droite) est plus ou moins populaire.',
-    higherTitle: 'PLUS HAUT',
-    higherBody: 'Le titre du bas est plus populaire',
-    desktopHigherBody: 'Le Challenger (à droite) est plus populaire',
-    lowerTitle: 'PLUS BAS',
-    lowerBody: 'Le titre du bas est moins populaire',
-    desktopLowerBody: 'Le Challenger (à droite) est moins populaire',
-    tieNote: 'Les égalités comptent toujours.',
+      'Deux titres s’affrontent. Devinez si le titre adversaire (à droite) est plus ou moins populaire que la référence.',
+    higherTitle: 'PLUS',
+    higherBody: 'Le titre adversaire (en bas) est plus populaire',
+    desktopHigherBody: 'Le titre adversaire (à droite) est plus populaire',
+    lowerTitle: 'MOINS',
+    lowerBody: 'Le titre adversaire (en bas) est moins populaire',
+    desktopLowerBody: 'Le titre adversaire (à droite) est moins populaire',
     speedTitle: 'Chrono de 10 s avec multiplicateurs',
     speedBody:
       'Répondez vite pour plus de points. Les bonnes réponses d’affilée augmentent votre multiplicateur de combo.',
@@ -1132,7 +1147,7 @@ const fr: TranslationDictionary = {
     scoreBody: 'Faites 10/10 pour le Rang S dans 4 catégories quotidiennes.',
     dailyTitle: '1 partie par jour et catégorie',
     dailyBody: 'Pas de reprise, mais chaque carte reste consultable.',
-    shortcutsHint: 'Touches : ↑ / W / Z Plus haut • ↓ / S Plus bas • ← / → Revoir',
+    shortcutsHint: 'Touches : ↑ / W / Z Plus • ↓ / S Moins • ← / → Revoir',
     gotItButton: 'Compris',
   },
   feedback: {
