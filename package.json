@@ -1,6 +1,6 @@
 {
   "name": "chart-duel",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/server": "^0.7.5",
