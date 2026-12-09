@@ -1,4 +1,5 @@
 # ⚡ Chart Duel — The Daily Music Popularity Battle
+Play Now At: https://chartduelgame.com/sitemap.xml
 
 **Think you know what the world is actually listening to? Prove it—ten seconds at a time.**
 
