@@ -562,11 +562,29 @@ export default function HomeScreen() {
             </View>
 
             {/* Desktop Footer */}
-            <Text
-              style={{ fontSize: scalePx(13, scale, 12, 15) }}
-              className="text-center font-medium text-slate-500">
-              {t.home.footerRules}
-            </Text>
+            <View className="flex-row flex-wrap items-center justify-center gap-2">
+              <Text
+                style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                className="text-center font-medium text-slate-500">
+                {t.home.footerRules}
+              </Text>
+              <Text
+                style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                className="text-slate-600">
+                •
+              </Text>
+              <Link href="/privacy" asChild>
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel={t.home.privacyLinkA11y}>
+                  <Text
+                    style={{ fontSize: scalePx(13, scale, 12, 15) }}
+                    className="font-semibold text-slate-400 underline hover:text-emerald-300">
+                    {t.home.privacyLinkLabel}
+                  </Text>
+                </Pressable>
+              </Link>
+            </View>
           </View>
         </ScrollView>
 
@@ -805,7 +823,18 @@ export default function HomeScreen() {
               </View>
             </Pressable>
 
-            <Text className="text-center text-xs text-slate-500">{t.home.footerRules}</Text>
+            <View className="items-center gap-1.5">
+              <Text className="text-center text-xs text-slate-500">{t.home.footerRules}</Text>
+              <Link href="/privacy" asChild>
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel={t.home.privacyLinkA11y}>
+                  <Text className="text-xs font-semibold text-slate-400 underline hover:text-emerald-300">
+                    {t.home.privacyLinkLabel}
+                  </Text>
+                </Pressable>
+              </Link>
+            </View>
           </View>
         </View>
   );
