@@ -94,6 +94,8 @@ export interface TranslationDictionary {
     feedbackBannerSubtitle: string;
     feedbackBannerAction: string;
     footerRules: string;
+    privacyLinkLabel: string;
+    privacyLinkA11y: string;
   };
   daily: {
     backToHomeA11y: string;
@@ -287,6 +289,27 @@ export interface TranslationDictionary {
     reportA11y: string;
     reportButton: string;
   };
+  privacy: {
+    backToHome: string;
+    backToHomeA11y: string;
+    badge: string;
+    title: string;
+    subtitle: string;
+    aboutTitle: string;
+    aboutBody: string;
+    localStorageTitle: string;
+    localStorageBody: string;
+    monitoringTitle: string;
+    monitoringBody: string;
+    mediaTitle: string;
+    mediaBody: string;
+    permissionsTitle: string;
+    permissionsBody: string;
+    contactTitle: string;
+    contactBody: string;
+    contactButton: string;
+    lastUpdated: string;
+  };
 }
 
 const en: TranslationDictionary = {
@@ -349,6 +372,8 @@ const en: TranslationDictionary = {
     feedbackBannerSubtitle: 'Share ideas, song issues, or bugs directly with the creator',
     feedbackBannerAction: 'Write',
     footerRules: '4 daily categories • 10.0s timer per card • 1 run per category/day',
+    privacyLinkLabel: 'About & Privacy',
+    privacyLinkA11y: 'Read About Chart Duel and Privacy Policy',
   },
   daily: {
     backToHomeA11y: 'Back to Home',
@@ -595,6 +620,33 @@ const en: TranslationDictionary = {
     reportA11y: 'Report what happened',
     reportButton: 'Tell Us What Happened',
   },
+  privacy: {
+    backToHome: 'Back to Chart Duel',
+    backToHomeA11y: 'Return to Chart Duel home screen',
+    badge: 'About & Privacy',
+    title: 'Chart Duel — About & Privacy Policy',
+    subtitle: 'Free daily higher-or-lower music trivia. No account, no ads, and no personal tracking.',
+    aboutTitle: 'What is Chart Duel?',
+    aboutBody:
+      'Chart Duel is a free daily music trivia game where you compare two songs and guess which track has a higher global streaming popularity score. Each day features four 10-round decks across General, Pop, Rap, and Rock.',
+    localStorageTitle: 'What stays on your device',
+    localStorageBody:
+      'Chart Duel does not require an account or login. Your daily game progress, scores, audio volume, and language preference are stored locally in your browser (localStorage) and stay on your device.',
+    monitoringTitle: 'Crash & reliability diagnostics',
+    monitoringBody:
+      'To fix bugs and broken song snippets, Chart Duel uses Sentry with default personal data collection disabled (sendDefaultPii: false) and a random anonymous session ID. If you choose to send feedback, only the details you enter are submitted.',
+    mediaTitle: 'Music previews & artwork',
+    mediaBody:
+      'Track metadata, album cover artwork, and 30-second song previews are loaded from public music catalogs (Deezer, Spotify, and Apple iTunes). Chart Duel never sells user data and displays no third-party ad networks.',
+    permissionsTitle: 'Browser permissions',
+    permissionsBody:
+      'Chart Duel never requests access to your camera, microphone, location, or local files. Standard clipboard copy is only used when you tap Share Results, with a manual copy fallback if clipboard access is restricted.',
+    contactTitle: 'Questions or feedback?',
+    contactBody:
+      'Have a privacy question, spotted a song issue, or want to reach the creator? Send a note anytime using the in-app feedback form.',
+    contactButton: 'Send Feedback',
+    lastUpdated: 'Last updated: December 2026',
+  },
 };
 
 const es: TranslationDictionary = {
@@ -658,6 +710,8 @@ const es: TranslationDictionary = {
       'Comparte ideas, problemas con canciones o errores directamente con el creador',
     feedbackBannerAction: 'Escribir',
     footerRules: '4 categorías diarias • 10,0s por carta • 1 partida por categoría/día',
+    privacyLinkLabel: 'Acerca de y Privacidad',
+    privacyLinkA11y: 'Leer información sobre Chart Duel y política de privacidad',
   },
   daily: {
     backToHomeA11y: 'Volver al inicio',
@@ -909,6 +963,33 @@ const es: TranslationDictionary = {
     reportA11y: 'Reportar lo ocurrido',
     reportButton: 'Cuéntanos qué pasó',
   },
+  privacy: {
+    backToHome: 'Volver a Chart Duel',
+    backToHomeA11y: 'Volver a la pantalla de inicio de Chart Duel',
+    badge: 'Acerca de y Privacidad',
+    title: 'Chart Duel — Acerca de y Política de Privacidad',
+    subtitle: 'Juego diario gratuito de trivia musical. Sin cuenta, sin anuncios y sin rastreo personal.',
+    aboutTitle: '¿Qué es Chart Duel?',
+    aboutBody:
+      'Chart Duel es un juego diario gratuito de trivia musical donde comparas dos canciones y adivinas cuál tiene mayor popularidad en streaming global. Cada día incluye cuatro mazos de 10 rondas: General, Pop, Rap y Rock.',
+    localStorageTitle: 'Qué se guarda en tu dispositivo',
+    localStorageBody:
+      'Chart Duel no requiere cuenta ni inicio de sesión. Tu progreso diario, puntuaciones, volumen e idioma se guardan localmente en tu navegador (localStorage) y permanecen en tu dispositivo.',
+    monitoringTitle: 'Diagnóstico de errores y fiabilidad',
+    monitoringBody:
+      'Para corregir errores y adelantos rotos, Chart Duel usa Sentry sin recopilar datos personales por defecto (sendDefaultPii: false) y con un identificador anónimo aleatorio. Si envías comentarios, solo se envían los datos que tú escribas.',
+    mediaTitle: 'Adelantos musicales y portadas',
+    mediaBody:
+      'Los metadatos de canciones, portadas y adelantos de 30 segundos se cargan desde catálogos musicales públicos (Deezer, Spotify y Apple iTunes). Chart Duel nunca vende datos ni usa redes publicitarias de terceros.',
+    permissionsTitle: 'Permisos del navegador',
+    permissionsBody:
+      'Chart Duel nunca solicita acceso a tu cámara, micrófono, ubicación ni archivos locales. El portapapeles solo se usa cuando tocas Compartir resultados, con copia manual si está restringido.',
+    contactTitle: '¿Preguntas o comentarios?',
+    contactBody:
+      '¿Tienes alguna duda de privacidad, viste un problema con una canción o quieres contactar con el creador? Envía un mensaje con el formulario integrado.',
+    contactButton: 'Enviar comentarios',
+    lastUpdated: 'Última actualización: diciembre de 2026',
+  },
 };
 
 const fr: TranslationDictionary = {
@@ -972,6 +1053,8 @@ const fr: TranslationDictionary = {
       'Partagez vos idées, problèmes de titres ou anomalies directement avec le créateur',
     feedbackBannerAction: 'Écrire',
     footerRules: '4 catégories par jour • 10,0s par carte • 1 partie par catégorie/jour',
+    privacyLinkLabel: 'À propos et Confidentialité',
+    privacyLinkA11y: 'Consulter la page À propos et la politique de confidentialité de Chart Duel',
   },
   daily: {
     backToHomeA11y: "Retour à l'accueil",
@@ -1223,6 +1306,33 @@ const fr: TranslationDictionary = {
     reloadButton: 'Recharger le jeu',
     reportA11y: 'Signaler ce qui s’est passé',
     reportButton: 'Dites-nous ce qui s’est passé',
+  },
+  privacy: {
+    backToHome: 'Retour à Chart Duel',
+    backToHomeA11y: "Retourner à l'écran d'accueil de Chart Duel",
+    badge: 'À propos et Confidentialité',
+    title: 'Chart Duel — À propos et Confidentialité',
+    subtitle: 'Jeu quotidien gratuit de culture musicale. Sans compte, sans publicité et sans suivi personnel.',
+    aboutTitle: "Qu'est-ce que Chart Duel ?",
+    aboutBody:
+      "Chart Duel est un jeu quotidien gratuit où vous comparez deux chansons pour deviner laquelle a la plus forte popularité mondiale en streaming. Chaque jour propose quatre séries de 10 manches : Général, Pop, Rap et Rock.",
+    localStorageTitle: 'Ce qui reste sur votre appareil',
+    localStorageBody:
+      'Chart Duel ne demande aucun compte ni connexion. Votre progression du jour, vos scores, votre volume audio et votre langue sont enregistrés localement dans votre navigateur (localStorage) sur votre appareil.',
+    monitoringTitle: 'Diagnostics de fiabilité',
+    monitoringBody:
+      "Pour corriger les bugs et les extraits défectueux, Chart Duel utilise Sentry sans collecte de données personnelles par défaut (sendDefaultPii: false) avec un identifiant anonyme aléatoire. Si vous envoyez un avis, seules les informations que vous saisissez sont transmises.",
+    mediaTitle: 'Extraits audio et pochettes',
+    mediaBody:
+      "Les informations des titres, pochettes d'album et extraits de 30 secondes proviennent de catalogues musicaux publics (Deezer, Spotify et Apple iTunes). Chart Duel ne vend jamais vos données et n'affiche aucune régie publicitaire.",
+    permissionsTitle: 'Autorisations du navigateur',
+    permissionsBody:
+      "Chart Duel ne demande jamais l'accès à votre caméra, microphone, position ou fichiers locaux. Le presse-papiers est utilisé uniquement lorsque vous touchez Partager les résultats, avec une option de copie manuelle si l'accès est restreint.",
+    contactTitle: 'Des questions ou un avis ?',
+    contactBody:
+      "Une question sur la confidentialité, un souci de chanson ou un message pour le créateur ? Utilisez le formulaire d'avis intégré à tout moment.",
+    contactButton: 'Envoyer un avis',
+    lastUpdated: 'Dernière mise à jour : décembre 2026',
   },
 };
 
