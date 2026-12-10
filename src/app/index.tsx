@@ -59,32 +59,35 @@ function ChartRunModeCard({
   desktopScale,
 }: ChartRunModeCardProps) {
   if (typeof desktopScale === 'number') {
-    const iconBoxSize = scalePx(44, desktopScale, 38, 52);
-    const iconSize = scalePx(22, desktopScale, 18, 26);
+    const iconBoxSize = scalePx(42, desktopScale, 36, 50);
+    const iconSize = scalePx(20, desktopScale, 17, 24);
 
     return (
       <View
         style={{
-          padding: scalePx(24, desktopScale, 18, 30),
-          gap: scalePx(14, desktopScale, 10, 18),
+          flexGrow: 1,
+          flexShrink: 0,
+          flexBasis: 'auto',
+          padding: scalePx(22, desktopScale, 18, 28),
+          gap: scalePx(16, desktopScale, 12, 20),
         }}
-        className="flex-1 justify-between rounded-3xl border border-violet-500/45 bg-[#111827]/95 shadow-2xl">
-        <View style={{ gap: scalePx(12, desktopScale, 8, 16) }}>
-          <View className="flex-row flex-wrap items-center justify-between gap-2.5">
-            <View className="flex-row items-center gap-2 rounded-full border border-violet-400/35 bg-violet-500/15 px-3.5 py-1.5">
+        className="justify-between rounded-3xl border border-violet-500/45 bg-[#111827]/95 shadow-2xl">
+        <View style={{ gap: scalePx(10, desktopScale, 8, 14) }}>
+          <View className="flex-row flex-wrap items-center justify-between gap-2">
+            <View className="flex-row items-center gap-2 rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1">
               <InfinityIcon size={scalePx(14, desktopScale, 12, 16)} color="#C4B5FD" />
               <Text
-                style={{ fontSize: scalePx(12, desktopScale, 11, 14) }}
+                style={{ fontSize: scalePx(12, desktopScale, 11, 13) }}
                 className="font-extrabold uppercase tracking-widest text-violet-200">
                 {badgeLabel}
               </Text>
             </View>
 
-            <View className="flex-row items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-3.5 py-1.5">
+            <View className="flex-row items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1">
               <Trophy size={scalePx(14, desktopScale, 12, 16)} color="#FBBF24" />
               <Text
                 style={{
-                  fontSize: scalePx(13, desktopScale, 12, 15),
+                  fontSize: scalePx(12, desktopScale, 11, 14),
                   fontVariant: ['tabular-nums'],
                 }}
                 className="font-extrabold text-amber-200">
@@ -96,14 +99,17 @@ function ChartRunModeCard({
           <View className="flex-row items-start justify-between gap-3">
             <View className="min-w-0 flex-1">
               <Text
-                style={{ fontSize: scalePx(22, desktopScale, 18, 26) }}
+                style={{
+                  fontSize: scalePx(21, desktopScale, 18, 25),
+                  lineHeight: scalePx(26, desktopScale, 22, 31),
+                }}
                 className="font-black text-white">
                 {title}
               </Text>
               <Text
                 style={{
                   fontSize: scalePx(14, desktopScale, 13, 16),
-                  lineHeight: scalePx(21, desktopScale, 18, 24),
+                  lineHeight: scalePx(20, desktopScale, 18, 23),
                   marginTop: scalePx(6, desktopScale, 4, 8),
                 }}
                 className="text-slate-300">
@@ -123,12 +129,16 @@ function ChartRunModeCard({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={playCtaLabel}
-            style={{ paddingVertical: scalePx(14, desktopScale, 12, 18) }}
-            className="flex-row items-center justify-center gap-2.5 rounded-2xl border-b-4 border-violet-800 bg-violet-500 shadow-lg active:scale-[0.99] hover:bg-violet-400">
-            <Play size={scalePx(18, desktopScale, 16, 22)} color="#FFFFFF" fill="#FFFFFF" />
+            style={{
+              paddingVertical: scalePx(14, desktopScale, 12, 17),
+              paddingHorizontal: scalePx(20, desktopScale, 16, 24),
+            }}
+            className="w-full shrink-0 flex-row items-center justify-center gap-2.5 rounded-2xl border-b-4 border-violet-800 bg-violet-500 shadow-lg active:scale-[0.99] hover:bg-violet-400">
+            <Play size={scalePx(17, desktopScale, 15, 20)} color="#FFFFFF" fill="#FFFFFF" />
             <Text
-              style={{ fontSize: scalePx(16, desktopScale, 14, 19) }}
-              className="font-black tracking-wide text-white">
+              style={{ fontSize: scalePx(16, desktopScale, 14, 18) }}
+              className="font-black tracking-wide text-white"
+              numberOfLines={1}>
               {playCtaLabel}
             </Text>
           </Pressable>
@@ -197,18 +207,21 @@ function LockedModeCard({
   desktopScale,
 }: LockedModeCardProps) {
   if (typeof desktopScale === 'number') {
-    const iconBoxSize = scalePx(44, desktopScale, 38, 52);
-    const iconSize = scalePx(22, desktopScale, 18, 26);
+    const iconBoxSize = scalePx(40, desktopScale, 34, 46);
+    const iconSize = scalePx(20, desktopScale, 17, 23);
 
     return (
       <View
-        style={{ padding: scalePx(24, desktopScale, 18, 30) }}
-        className="flex-1 justify-between rounded-3xl border border-[#1E293B] bg-[#111827]/90 opacity-60">
+        style={{
+          flexShrink: 0,
+          padding: scalePx(18, desktopScale, 14, 24),
+        }}
+        className="justify-between rounded-3xl border border-[#1E293B] bg-[#111827]/90 opacity-60">
         <View className="flex-row items-center justify-between gap-3">
-          <View className="flex-row items-center gap-2 rounded-full border border-slate-700 bg-slate-800/80 px-3.5 py-1.5">
-            <Lock size={scalePx(13, desktopScale, 12, 15)} color="#94A3B8" />
+          <View className="flex-row items-center gap-2 rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1">
+            <Lock size={scalePx(13, desktopScale, 11, 14)} color="#94A3B8" />
             <Text
-              style={{ fontSize: scalePx(12, desktopScale, 11, 14) }}
+              style={{ fontSize: scalePx(11, desktopScale, 10, 13) }}
               className="font-extrabold uppercase tracking-widest text-slate-300">
               {badgeLabel}
             </Text>
@@ -225,17 +238,17 @@ function LockedModeCard({
           </View>
         </View>
 
-        <View style={{ marginTop: scalePx(14, desktopScale, 10, 18) }}>
+        <View style={{ marginTop: scalePx(10, desktopScale, 8, 14) }}>
           <Text
-            style={{ fontSize: scalePx(21, desktopScale, 18, 25) }}
+            style={{ fontSize: scalePx(19, desktopScale, 16, 22) }}
             className="font-extrabold text-white">
             {title}
           </Text>
           <Text
             style={{
-              fontSize: scalePx(15, desktopScale, 13, 17),
-              lineHeight: scalePx(22, desktopScale, 19, 25),
-              marginTop: scalePx(6, desktopScale, 4, 8),
+              fontSize: scalePx(14, desktopScale, 12, 16),
+              lineHeight: scalePx(20, desktopScale, 17, 23),
+              marginTop: scalePx(4, desktopScale, 3, 6),
             }}
             className="text-slate-400">
             {description}
@@ -619,8 +632,11 @@ export default function HomeScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={primaryCtaLabel}
-                      style={{ paddingVertical: scalePx(20, scale, 16, 24) }}
-                      className={`flex-row items-center justify-center gap-3 rounded-2xl shadow-lg active:scale-[0.99] ${
+                      style={{
+                        paddingVertical: scalePx(20, scale, 16, 24),
+                        paddingHorizontal: scalePx(24, scale, 18, 30),
+                      }}
+                      className={`w-full shrink-0 flex-row items-center justify-center gap-3 rounded-2xl shadow-lg active:scale-[0.99] ${
                         isDailyCompleted
                           ? 'border border-sky-400/40 bg-sky-500/20 hover:bg-sky-500/30'
                           : 'border-b-4 border-emerald-700 bg-[#22C55E] hover:bg-[#16A34A]'
