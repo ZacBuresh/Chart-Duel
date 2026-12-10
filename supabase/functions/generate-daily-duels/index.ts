@@ -14,6 +14,12 @@
 // (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided automatically by Supabase.)
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {
+  hasNonEnglishTrack,
+  isEnglishPlaylistTitle,
+  isEnglishTrack,
+  isNonEnglishGenre,
+} from '../_shared/englishFilter.ts';
 
 type DuelCategory = 'general' | 'pop' | 'rap' | 'rock';
 type PopularitySource = 'spotify' | 'deezer' | 'hybrid';
@@ -54,12 +60,28 @@ interface DeezerTrackRaw {
     cover_xl?: string;
     cover_medium?: string;
   };
+  _itunesGenre?: string;
+  _itunesPreviewUrl?: string;
+  _itunesArtworkUrl?: string;
+  _itunesReleaseDate?: string;
 }
 
 interface DeezerPlaylistRaw {
   id: number;
   title?: string;
   nb_tracks?: number;
+}
+
+interface AppleRssEntryRaw {
+  'im:name'?: { label?: string };
+  'im:artist'?: { label?: string };
+  'im:collection'?: { 'im:name'?: { label?: string } };
+  'im:image'?: { label?: string }[];
+  'im:releaseDate'?: { label?: string };
+  category?: { attributes?: { label?: string } };
+  link?:
+    | { attributes?: { rel?: string; href?: string } }
+    | { attributes?: { rel?: string; href?: string } }[];
 }
 
 interface SpotifyTrackRaw {
@@ -82,6 +104,7 @@ interface SpotifyTrackRaw {
 interface ItunesTrackRaw {
   trackName?: string;
   artistName?: string;
+  primaryGenreName?: string;
   releaseDate?: string;
   previewUrl?: string;
   artworkUrl100?: string;
@@ -94,18 +117,43 @@ const CATEGORIES: { id: DuelCategory; label: string }[] = [
   { id: 'rock', label: 'Rock' },
 ];
 
-const DEEZER_GENRE_IDS: Record<DuelCategory, number[]> = {
-  general: [0],
-  pop: [132],
-  rap: [116],
-  rock: [152, 85],
+const APPLE_US_RSS_GENRES: Record<DuelCategory, string[]> = {
+  general: [''],
+  pop: ['14'],
+  rap: ['18'],
+  rock: ['21', '20'],
 };
 
 const DEEZER_PLAYLIST_QUERIES: Record<DuelCategory, string[]> = {
-  general: ['top global hits', 'biggest songs of all time', 'billboard hot 100', 'top 50 worldwide'],
-  pop: ['top pop hits', 'pop classics', 'best pop songs', 'pop hits 2020s'],
-  rap: ['rap hits', 'hip hop classics', 'best rap songs', 'top hip hop'],
-  rock: ['classic rock hits', 'greatest rock songs', 'rock anthems', 'alternative rock hits'],
+  general: [
+    'billboard hot 100',
+    'top 50 usa',
+    'us top hits',
+    'american greatest hits',
+    '90s us hits',
+    '2000s billboard hits',
+  ],
+  pop: [
+    'us pop hits',
+    'billboard pop hits',
+    'american pop classics',
+    '2010s us pop hits',
+    'pop hits usa',
+  ],
+  rap: [
+    'us rap hits',
+    'billboard hip hop',
+    'american hip hop classics',
+    '90s us hip hop',
+    'us trap hits',
+  ],
+  rock: [
+    'classic rock usa',
+    'american rock anthems',
+    'billboard rock hits',
+    '90s grunge rock',
+    '80s classic rock hits',
+  ],
 };
 
 function sleep(ms: number): Promise<void> {
@@ -270,7 +318,7 @@ async function lookupItunesTrack(title: string, artist: string): Promise<ItunesT
   lastItunesCallAt = Date.now();
 
   const data = await fetchJsonWithRetry<{ results?: ItunesTrackRaw[] }>(
-    `https://itunes.apple.com/search?term=${encodeURIComponent(`${artist} ${title}`)}&entity=song&limit=3`,
+    `https://itunes.apple.com/search?term=${encodeURIComponent(`${artist} ${title}`)}&country=US&entity=song&limit=3`,
     undefined,
     5000,
     0
@@ -284,27 +332,124 @@ async function lookupItunesTrack(title: string, artist: string): Promise<ItunesT
   return exact ?? data.results.find((item) => Boolean(item.previewUrl)) ?? data.results[0] ?? null;
 }
 
+async function lookupDeezerTrack(title: string, artist: string): Promise<DeezerTrackRaw | null> {
+  const cleanTitle = title.replace(/"/g, '').trim();
+  const primaryArtist =
+    artist
+      .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]
+      ?.replace(/"/g, '')
+      .trim() || artist.replace(/"/g, '').trim();
+
+  const exact = await fetchJsonWithRetry<{ data?: DeezerTrackRaw[] }>(
+    `https://api.deezer.com/search?q=${encodeURIComponent(
+      `artist:"${primaryArtist}" track:"${cleanTitle}"`
+    )}&limit=3`,
+    undefined,
+    5000,
+    0
+  );
+  const exactHit = exact?.data?.find((item) => item?.id && (item.rank ?? 0) > 0);
+  if (exactHit) return exactHit;
+
+  const fallback = await fetchJsonWithRetry<{ data?: DeezerTrackRaw[] }>(
+    `https://api.deezer.com/search?q=${encodeURIComponent(`${primaryArtist} ${cleanTitle}`)}&limit=3`,
+    undefined,
+    5000,
+    0
+  );
+  const targetTitle = normalizeKey(cleanTitle);
+  const targetArtist = normalizeKey(primaryArtist);
+  const matchesArtist = (item: DeezerTrackRaw) => {
+    const candidateArtist = normalizeKey(item.artist?.name ?? '');
+    return (
+      Boolean(candidateArtist) &&
+      (candidateArtist.includes(targetArtist) || targetArtist.includes(candidateArtist))
+    );
+  };
+  return (
+    fallback?.data?.find(
+      (item) =>
+        item?.id &&
+        (item.rank ?? 0) > 0 &&
+        matchesArtist(item) &&
+        normalizeKey(item.title_short || item.title || '') === targetTitle
+    ) ??
+    fallback?.data?.find((item) => item?.id && (item.rank ?? 0) > 0 && matchesArtist(item)) ??
+    null
+  );
+}
+
+async function fetchAppleUsChartCandidates(category: DuelCategory): Promise<DeezerTrackRaw[]> {
+  const genres = APPLE_US_RSS_GENRES[category];
+  const limit = genres.length > 1 ? 50 : 100;
+
+  const responses = await Promise.all(
+    genres.map((genreId) => {
+      const genreSegment = genreId ? `/genre=${genreId}` : '';
+      return fetchJsonWithRetry<{ feed?: { entry?: AppleRssEntryRaw[] } }>(
+        `https://itunes.apple.com/us/rss/topsongs/limit=${limit}${genreSegment}/json`,
+        undefined,
+        6000,
+        0
+      );
+    })
+  );
+
+  const collected: DeezerTrackRaw[] = [];
+  for (const res of responses) {
+    const entries = res?.feed?.entry ?? [];
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const title = entry?.['im:name']?.label?.trim();
+      const artist = entry?.['im:artist']?.label?.trim();
+      if (!title || !artist || !isCleanStudioTrack(title)) continue;
+
+      const albumName = entry?.['im:collection']?.['im:name']?.label?.trim();
+      const genre = entry?.category?.attributes?.label?.trim();
+      if (!isEnglishTrack({ title, artist, albumName, genre })) continue;
+
+      const links = Array.isArray(entry?.link)
+        ? entry.link
+        : entry?.link
+          ? [entry.link]
+          : [];
+      const previewUrl = links.find((l) => l?.attributes?.rel === 'enclosure')?.attributes?.href;
+      const images = entry?.['im:image'] ?? [];
+      const rawArt = images[images.length - 1]?.label;
+      const artworkUrl = rawArt ? rawArt.replace(/\d+x\d+bb/i, '600x600bb') : undefined;
+      const releaseDate = entry?.['im:releaseDate']?.label;
+
+      collected.push({
+        id: 0,
+        title,
+        title_short: title,
+        rank: Math.max(450000, 960000 - i * 4500),
+        preview: previewUrl,
+        release_date: releaseDate,
+        artist: { name: artist },
+        album: { title: albumName, cover_big: artworkUrl },
+        _itunesGenre: genre,
+        _itunesPreviewUrl: previewUrl,
+        _itunesArtworkUrl: artworkUrl,
+        _itunesReleaseDate: releaseDate,
+      });
+    }
+  }
+  return collected;
+}
+
 async function fetchLiveCatalogPool(
   category: DuelCategory,
   rng: () => number
 ): Promise<DeezerTrackRaw[]> {
-  const genreIds = DEEZER_GENRE_IDS[category];
-  const playlistQueries = shuffle(DEEZER_PLAYLIST_QUERIES[category], rng).slice(0, 2);
+  const playlistQueries = shuffle(DEEZER_PLAYLIST_QUERIES[category], rng).slice(0, 3);
 
-  const [chartResponses, playlistSearchResponses] = await Promise.all([
-    Promise.all(
-      genreIds.map((genreId) =>
-        fetchJsonWithRetry<{ data?: DeezerTrackRaw[] }>(
-          `https://api.deezer.com/chart/${genreId}/tracks?limit=50`,
-          undefined,
-          7000
-        )
-      )
-    ),
+  const [appleUsTracks, playlistSearchResponses] = await Promise.all([
+    fetchAppleUsChartCandidates(category),
     Promise.all(
       playlistQueries.map((query) =>
         fetchJsonWithRetry<{ data?: DeezerPlaylistRaw[] }>(
-          `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=6`,
+          `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=8`,
           undefined,
           7000
         )
@@ -316,30 +461,46 @@ async function fetchLiveCatalogPool(
   const seenPlaylistIds = new Set<number>();
   for (const res of playlistSearchResponses) {
     for (const pl of res?.data ?? []) {
-      if (pl?.id && (pl.nb_tracks ?? 0) >= 20 && !seenPlaylistIds.has(pl.id)) {
+      if (
+        pl?.id &&
+        (pl.nb_tracks ?? 0) >= 20 &&
+        !seenPlaylistIds.has(pl.id) &&
+        isEnglishPlaylistTitle(pl.title ?? '')
+      ) {
         seenPlaylistIds.add(pl.id);
         candidatePlaylists.push(pl);
       }
     }
   }
 
-  const chosenPlaylists = shuffle(candidatePlaylists, rng).slice(0, 3);
+  const chosenPlaylists = shuffle(candidatePlaylists, rng).slice(0, 4);
   const playlistTrackResponses = await Promise.all(
     chosenPlaylists.map((pl) =>
       fetchJsonWithRetry<{ data?: DeezerTrackRaw[] }>(
-        `https://api.deezer.com/playlist/${pl.id}/tracks?limit=40`,
+        `https://api.deezer.com/playlist/${pl.id}/tracks?limit=45`,
         undefined,
         7000
       )
     )
   );
 
-  const collected: DeezerTrackRaw[] = [];
-  for (const res of [...chartResponses, ...playlistTrackResponses]) {
+  const collected: DeezerTrackRaw[] = [...appleUsTracks];
+  for (const res of playlistTrackResponses) {
     for (const item of res?.data ?? []) {
-      if (item?.id && (item.title_short || item.title) && item.artist?.name) {
-        collected.push(item);
+      const title = (item?.title_short || item?.title || '').trim();
+      const artist = (item?.artist?.name || '').trim();
+      if (!item?.id || !title || !artist) continue;
+      if (
+        !isEnglishTrack({
+          title,
+          artist,
+          albumName: item.album?.title,
+          isrc: item.isrc,
+        })
+      ) {
+        continue;
       }
+      collected.push(item);
     }
   }
   return collected;
@@ -411,6 +572,17 @@ function dedupeCandidates(items: DeezerTrackRaw[], rng: () => number): DeezerTra
     const title = (item.title_short || item.title || '').trim();
     const artist = (item.artist?.name || '').trim();
     if (!title || !artist || !isCleanStudioTrack(title)) continue;
+    if (
+      !isEnglishTrack({
+        title,
+        artist,
+        albumName: item.album?.title,
+        isrc: item.isrc,
+        genre: item._itunesGenre,
+      })
+    ) {
+      continue;
+    }
 
     const titleKey = `${normalizeKey(artist)}::${normalizeKey(title)}`;
     const artistKey = normalizeKey(artist);
@@ -434,14 +606,43 @@ function dedupeCandidates(items: DeezerTrackRaw[], rng: () => number): DeezerTra
 }
 
 async function enrichCandidateTrack(
-  raw: DeezerTrackRaw,
+  rawInput: DeezerTrackRaw,
   spotifyToken: string | null
 ): Promise<Track | null> {
-  const baseTitle = (raw.title_short || raw.title || '').trim();
-  const baseArtist = (raw.artist?.name || '').trim();
+  const initialTitle = (rawInput.title_short || rawInput.title || '').trim();
+  const initialArtist = (rawInput.artist?.name || '').trim();
+  if (!initialTitle || !initialArtist || !isCleanStudioTrack(initialTitle)) return null;
+  if (
+    !isEnglishTrack({
+      title: initialTitle,
+      artist: initialArtist,
+      albumName: rawInput.album?.title,
+      isrc: rawInput.isrc,
+      genre: rawInput._itunesGenre,
+    })
+  ) {
+    return null;
+  }
+
+  let raw = rawInput;
+  if (rawInput.id === 0) {
+    const dz = await lookupDeezerTrack(initialTitle, initialArtist);
+    if (dz?.id) {
+      raw = {
+        ...dz,
+        _itunesGenre: rawInput._itunesGenre,
+        _itunesPreviewUrl: rawInput._itunesPreviewUrl,
+        _itunesArtworkUrl: rawInput._itunesArtworkUrl,
+        _itunesReleaseDate: rawInput._itunesReleaseDate,
+      };
+    }
+  }
+
+  const baseTitle = (raw.title_short || raw.title || initialTitle).trim();
+  const baseArtist = (raw.artist?.name || initialArtist).trim();
   if (!baseTitle || !baseArtist || !isCleanStudioTrack(baseTitle)) return null;
 
-  const deezerPop = typeof raw.rank === 'number' ? calibrateDeezerRank(raw.rank) : 0;
+  const deezerPop = raw.id > 0 && typeof raw.rank === 'number' ? calibrateDeezerRank(raw.rank) : 0;
   const sp = spotifyToken
     ? await lookupSpotifyTrack(baseTitle, baseArtist, spotifyToken, raw.isrc)
     : null;
@@ -463,19 +664,34 @@ async function enrichCandidateTrack(
     return null;
   }
 
-  // Prioritize non-expiring Apple iTunes previews (Deezer hdnea tokens expire into 403s)
-  let previewUrl: string | null = sp?.preview_url || null;
-  let previewSource: 'itunes' | 'spotify' | 'deezer' | null = previewUrl ? 'spotify' : null;
+  // Prioritize non-expiring Apple iTunes US previews + verify US primaryGenreName
+  let previewUrl: string | null = raw._itunesPreviewUrl || sp?.preview_url || null;
+  let previewSource: 'itunes' | 'spotify' | 'deezer' | null = raw._itunesPreviewUrl
+    ? 'itunes'
+    : sp?.preview_url
+      ? 'spotify'
+      : null;
   let albumArtUrl =
     sp?.album?.images?.[0]?.url ||
     raw.album?.cover_big ||
     raw.album?.cover_xl ||
     raw.album?.cover_medium ||
+    raw._itunesArtworkUrl ||
     '';
-  let releaseYear = sp?.album?.release_date?.slice(0, 4) || raw.release_date?.slice(0, 4);
+  let releaseYear =
+    sp?.album?.release_date?.slice(0, 4) ||
+    raw.release_date?.slice(0, 4) ||
+    raw._itunesReleaseDate?.slice(0, 4);
+  let itunesGenre = raw._itunesGenre ?? null;
 
-  if (!previewUrl || !albumArtUrl || !releaseYear) {
+  if (!previewUrl || !albumArtUrl || !releaseYear || !itunesGenre) {
     const itunes = await lookupItunesTrack(baseTitle, baseArtist);
+    if (itunes?.primaryGenreName) {
+      itunesGenre = itunes.primaryGenreName;
+      if (isNonEnglishGenre(itunesGenre)) {
+        return null;
+      }
+    }
     if (!previewUrl && itunes?.previewUrl) {
       previewUrl = itunes.previewUrl;
       previewSource = 'itunes';
@@ -495,28 +711,45 @@ async function enrichCandidateTrack(
 
   if (!albumArtUrl) return null;
 
+  const finalTitle = sp?.name?.trim() || baseTitle;
   const finalArtists = sp?.artists?.length
     ? sp.artists.map((a) => a.name).filter(Boolean).join(', ')
     : baseArtist;
+  const finalAlbumName = sp?.album?.name ?? raw.album?.title;
+  const finalIsrc = sp?.external_ids?.isrc ?? raw.isrc ?? null;
+
+  if (
+    !isEnglishTrack({
+      title: finalTitle,
+      artist: finalArtists,
+      albumName: finalAlbumName,
+      isrc: finalIsrc,
+      genre: itunesGenre,
+    })
+  ) {
+    return null;
+  }
+
+  const fallbackId = raw.id > 0 ? `dz_${raw.id}` : `us_${hashSeed(`${finalArtists}::${finalTitle}`)}`;
 
   return {
-    id: sp?.id ? `sp_${sp.id}` : `dz_${raw.id}`,
-    spotify_id: sp?.id ?? `dz_${raw.id}`,
-    title: sp?.name?.trim() || baseTitle,
+    id: sp?.id ? `sp_${sp.id}` : fallbackId,
+    spotify_id: sp?.id ?? fallbackId,
+    title: finalTitle,
     artist: finalArtists,
     album_art_url: albumArtUrl,
     popularity,
-    album_name: sp?.album?.name ?? raw.album?.title,
+    album_name: finalAlbumName,
     release_year: releaseYear && /^\d{4}$/.test(releaseYear) ? releaseYear : undefined,
     duration_ms: sp?.duration_ms ?? (raw.duration ? raw.duration * 1000 : undefined),
     explicit: Boolean(sp?.explicit ?? raw.explicit_lyrics),
     preview_url: previewUrl,
     preview_source: previewSource,
-    deezer_id: raw.id,
+    deezer_id: raw.id > 0 ? raw.id : null,
     spotify_url: sp?.id
       ? (sp.external_urls?.spotify ?? `https://open.spotify.com/track/${sp.id}`)
       : null,
-    isrc: sp?.external_ids?.isrc ?? raw.isrc ?? null,
+    isrc: finalIsrc,
     popularity_source: popularitySource,
   };
 }
@@ -673,14 +906,15 @@ Deno.serve(async (req) => {
             existing?.id &&
             Array.isArray(existing.matchups) &&
             existing.matchups.length >= 10 &&
-            !hasAdjacentEqualPopularity(existing.matchups)
+            !hasAdjacentEqualPopularity(existing.matchups) &&
+            !hasNonEnglishTrack(existing.matchups)
           ) {
             skipped.push(key);
             continue;
           }
         }
 
-        const rng = createRng(`${playDate}:${cat.id}:v2`);
+        const rng = createRng(`${playDate}:${cat.id}:v3-en`);
         const catalogPool = await fetchLiveCatalogPool(cat.id, rng);
         const candidates = dedupeCandidates(catalogPool, rng).slice(0, MAX_CANDIDATES_TO_ENRICH);
 

@@ -8,12 +8,14 @@ import {
   CheckCircle2,
   Eye,
   Flame,
+  Heart,
   HelpCircle,
   Infinity as InfinityIcon,
   Lock,
   MessageSquare,
   Play,
   QrCode,
+  Trophy,
 } from 'lucide-react-native';
 
 import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
@@ -24,7 +26,9 @@ import { scalePx, useViewport } from '../../hooks/useViewport';
 import { trackFeatureUsed } from '../../services/monitoring';
 import {
   clearAllDailyDuelStates,
+  loadActiveChartRunState,
   loadAllDailyDuelStates,
+  loadChartRunStats,
   resetDailyPlaysAndOnboarding,
   type PersistedDailyDuelState,
 } from '../../services/storage';
@@ -36,6 +40,146 @@ import {
 } from '../../services/supabase';
 
 const headerLogo = require('../../assets/images/header-logo.png');
+
+interface ChartRunModeCardProps {
+  badgeLabel: string;
+  highScoreLabel: string;
+  title: string;
+  description: string;
+  playCtaLabel: string;
+  desktopScale?: number;
+}
+
+function ChartRunModeCard({
+  badgeLabel,
+  highScoreLabel,
+  title,
+  description,
+  playCtaLabel,
+  desktopScale,
+}: ChartRunModeCardProps) {
+  if (typeof desktopScale === 'number') {
+    const iconBoxSize = scalePx(44, desktopScale, 38, 52);
+    const iconSize = scalePx(22, desktopScale, 18, 26);
+
+    return (
+      <View
+        style={{
+          padding: scalePx(24, desktopScale, 18, 30),
+          gap: scalePx(14, desktopScale, 10, 18),
+        }}
+        className="flex-1 justify-between rounded-3xl border border-violet-500/45 bg-[#111827]/95 shadow-2xl">
+        <View style={{ gap: scalePx(12, desktopScale, 8, 16) }}>
+          <View className="flex-row flex-wrap items-center justify-between gap-2.5">
+            <View className="flex-row items-center gap-2 rounded-full border border-violet-400/35 bg-violet-500/15 px-3.5 py-1.5">
+              <InfinityIcon size={scalePx(14, desktopScale, 12, 16)} color="#C4B5FD" />
+              <Text
+                style={{ fontSize: scalePx(12, desktopScale, 11, 14) }}
+                className="font-extrabold uppercase tracking-widest text-violet-200">
+                {badgeLabel}
+              </Text>
+            </View>
+
+            <View className="flex-row items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-3.5 py-1.5">
+              <Trophy size={scalePx(14, desktopScale, 12, 16)} color="#FBBF24" />
+              <Text
+                style={{
+                  fontSize: scalePx(13, desktopScale, 12, 15),
+                  fontVariant: ['tabular-nums'],
+                }}
+                className="font-extrabold text-amber-200">
+                {highScoreLabel}
+              </Text>
+            </View>
+          </View>
+
+          <View className="flex-row items-start justify-between gap-3">
+            <View className="min-w-0 flex-1">
+              <Text
+                style={{ fontSize: scalePx(22, desktopScale, 18, 26) }}
+                className="font-black text-white">
+                {title}
+              </Text>
+              <Text
+                style={{
+                  fontSize: scalePx(14, desktopScale, 13, 16),
+                  lineHeight: scalePx(21, desktopScale, 18, 24),
+                  marginTop: scalePx(6, desktopScale, 4, 8),
+                }}
+                className="text-slate-300">
+                {description}
+              </Text>
+            </View>
+
+            <View
+              style={{ height: iconBoxSize, width: iconBoxSize }}
+              className="shrink-0 items-center justify-center rounded-2xl border border-rose-400/35 bg-rose-500/15">
+              <Heart size={iconSize} color="#FB7185" fill="#F43F5E" />
+            </View>
+          </View>
+        </View>
+
+        <Link href="/chart-run" asChild>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={playCtaLabel}
+            style={{ paddingVertical: scalePx(14, desktopScale, 12, 18) }}
+            className="flex-row items-center justify-center gap-2.5 rounded-2xl border-b-4 border-violet-800 bg-violet-500 shadow-lg active:scale-[0.99] hover:bg-violet-400">
+            <Play size={scalePx(18, desktopScale, 16, 22)} color="#FFFFFF" fill="#FFFFFF" />
+            <Text
+              style={{ fontSize: scalePx(16, desktopScale, 14, 19) }}
+              className="font-black tracking-wide text-white">
+              {playCtaLabel}
+            </Text>
+          </Pressable>
+        </Link>
+      </View>
+    );
+  }
+
+  return (
+    <View className="rounded-3xl border border-violet-500/45 bg-[#111827] p-5 shadow-lg">
+      <View className="mb-3 flex-row flex-wrap items-center justify-between gap-2">
+        <View className="flex-row items-center gap-1.5 rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1">
+          <InfinityIcon size={12} color="#C4B5FD" />
+          <Text className="text-[11px] font-extrabold uppercase tracking-widest text-violet-200">
+            {badgeLabel}
+          </Text>
+        </View>
+
+        <View className="flex-row items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1">
+          <Trophy size={12} color="#FBBF24" />
+          <Text
+            style={{ fontVariant: ['tabular-nums'] }}
+            className="text-xs font-extrabold text-amber-200">
+            {highScoreLabel}
+          </Text>
+        </View>
+      </View>
+
+      <View className="flex-row items-start justify-between gap-3">
+        <View className="min-w-0 flex-1">
+          <Text className="text-xl font-black text-white">{title}</Text>
+          <Text className="mt-1.5 text-sm leading-5 text-slate-300">{description}</Text>
+        </View>
+
+        <View className="h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-400/35 bg-rose-500/15">
+          <Heart size={19} color="#FB7185" fill="#F43F5E" />
+        </View>
+      </View>
+
+      <Link href="/chart-run" asChild>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={playCtaLabel}
+          className="mt-4 flex-row items-center justify-center gap-2 rounded-2xl border-b-4 border-violet-800 bg-violet-500 py-3.5 shadow-md active:scale-[0.98] hover:bg-violet-400">
+          <Play size={17} color="#FFFFFF" fill="#FFFFFF" />
+          <Text className="text-base font-black tracking-wide text-white">{playCtaLabel}</Text>
+        </Pressable>
+      </Link>
+    </View>
+  );
+}
 
 interface LockedModeCardProps {
   badgeLabel: string;
@@ -174,6 +318,8 @@ export default function HomeScreen() {
     rap: null,
     rock: null,
   }));
+  const [chartRunHighScore, setChartRunHighScore] = useState(0);
+  const [isChartRunInProgress, setIsChartRunInProgress] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
 
@@ -187,6 +333,9 @@ export default function HomeScreen() {
       }
       setTodayDate(currentDate);
       setSavedRuns(loadAllDailyDuelStates(currentDate));
+      setChartRunHighScore(loadChartRunStats().highScore);
+      const activeRun = loadActiveChartRunState();
+      setIsChartRunInProgress(Boolean(activeRun && activeRun.hearts > 0 && activeRun.roundsPlayed > 0));
     }, [reset])
   );
 
@@ -229,6 +378,10 @@ export default function HomeScreen() {
     : isDailyInProgress
       ? t.home.resumeDuelCta(selectedCategoryCopy.label)
       : t.home.playDuelCta(selectedCategoryCopy.label);
+  const chartRunHighScoreLabel = t.home.infiniteHighScore(formatNumber(chartRunHighScore));
+  const chartRunCtaLabel = isChartRunInProgress
+    ? t.home.infiniteResumeCta
+    : t.home.infinitePlayCta;
 
   if (isDesktop) {
     const logoSize = scalePx(72, scale, 58, 88);
@@ -493,21 +646,22 @@ export default function HomeScreen() {
                 </View>
               </View>
 
-              {/* Right Column: Upcoming Modes + Feedback Banner */}
+              {/* Right Column: Active Chart Run + Upcoming Mode + Feedback Banner */}
               <View style={{ flex: 1, gap: sideGap }} className="justify-between">
+                <ChartRunModeCard
+                  badgeLabel={t.home.infiniteBadge}
+                  highScoreLabel={chartRunHighScoreLabel}
+                  title={t.home.infiniteModeTitle}
+                  description={t.home.infiniteModeDescription}
+                  playCtaLabel={chartRunCtaLabel}
+                  desktopScale={scale}
+                />
+
                 <LockedModeCard
                   icon="qr"
                   badgeLabel={t.home.comingSoon}
                   title={t.home.qrModeTitle}
                   description={t.home.qrModeDescription}
-                  desktopScale={scale}
-                />
-
-                <LockedModeCard
-                  icon="infinite"
-                  badgeLabel={t.home.comingSoon}
-                  title={t.home.infiniteModeTitle}
-                  description={t.home.infiniteModeDescription}
                   desktopScale={scale}
                 />
 
@@ -777,20 +931,21 @@ export default function HomeScreen() {
               </Link>
             </View>
 
-            {/* Card 2 (Locked): QR Lobby Live Duel */}
+            {/* Card 2 (Active): Chart Run - Infinite Survival */}
+            <ChartRunModeCard
+              badgeLabel={t.home.infiniteBadge}
+              highScoreLabel={chartRunHighScoreLabel}
+              title={t.home.infiniteModeTitle}
+              description={t.home.infiniteModeDescription}
+              playCtaLabel={chartRunCtaLabel}
+            />
+
+            {/* Card 3 (Locked): QR Lobby Live Duel */}
             <LockedModeCard
               icon="qr"
               badgeLabel={t.home.comingSoon}
               title={t.home.qrModeTitle}
               description={t.home.qrModeDescription}
-            />
-
-            {/* Card 3 (Locked): Chart Run (Infinite Survival) */}
-            <LockedModeCard
-              icon="infinite"
-              badgeLabel={t.home.comingSoon}
-              title={t.home.infiniteModeTitle}
-              description={t.home.infiniteModeDescription}
             />
           </View>
 

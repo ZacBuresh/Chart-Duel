@@ -1,2 +1,5 @@
 [functions.generate-daily-duels]
 verify_jwt = false
+
+[functions.sync-track-catalog]
+verify_jwt = false

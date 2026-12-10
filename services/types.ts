@@ -135,3 +135,37 @@ export interface DailyClash {
 export function hasAdjacentEqualPopularity(matchups: readonly Matchup[]): boolean {
   return matchups.some((matchup) => matchup.track_a.popularity === matchup.track_b.popularity);
 }
+
+export type ChartRunDifficultyTierId =
+  | 'warmup'
+  | 'rising'
+  | 'veteran'
+  | 'tight'
+  | 'razor'
+  | 'sudden';
+
+export interface ChartRunDifficultyTier {
+  id: ChartRunDifficultyTierId;
+  minRound: number;
+  minDelta: number;
+  maxDelta: number;
+}
+
+export type ChartRunBatchSource = 'supabase-pool' | 'live-deezer' | 'hybrid-pool';
+
+export interface ChartRunBatchRequest {
+  runId: string;
+  startRound: number;
+  batchSize?: number;
+  anchorTrack: Track | null;
+  excludeRunTrackIds: string[];
+  recentTrackIds: string[];
+  recentArtists?: string[];
+}
+
+export interface ChartRunBatchResponse {
+  matchups: Matchup[];
+  nextAnchor: Track | null;
+  source: ChartRunBatchSource;
+  poolSize: number;
+}

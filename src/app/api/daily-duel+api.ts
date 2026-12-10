@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 
+import { hasNonEnglishTrack } from '../../../services/englishFilter';
 import {
   fetchFreshDeezerPreview,
   generateDailyClash,
@@ -172,7 +173,7 @@ export async function GET(request: Request): Promise<Response> {
 
     if (!forceRefresh) {
       const cached = getMemoryCache(cacheKey);
-      if (cached) {
+      if (cached && !hasNonEnglishTrack(cached.clash.matchups)) {
         const refreshedClash = await refreshExpiredClashPreviews(cached.clash);
         if (refreshedClash !== cached.clash) {
           setMemoryCache(cacheKey, {
@@ -210,7 +211,8 @@ export async function GET(request: Request): Promise<Response> {
           existingRow &&
           Array.isArray(existingRow.matchups) &&
           existingRow.matchups.length >= 10 &&
-          !hasAdjacentEqualPopularity(existingRow.matchups)
+          !hasAdjacentEqualPopularity(existingRow.matchups) &&
+          !hasNonEnglishTrack(existingRow.matchups)
         ) {
           const baseClash: DailyClash = {
             ...(existingRow as DailyClash),
@@ -266,6 +268,35 @@ export async function GET(request: Request): Promise<Response> {
               code: upsertError.code,
               message: upsertError.message,
             });
+          }
+
+          // Best-effort upsert of enriched tracks into public.tracks to grow the Chart Run pool
+          try {
+            const uniqueTracks = new Map<string, Track>();
+            for (const m of generated.clash.matchups) {
+              uniqueTracks.set(m.track_a.spotify_id, m.track_a);
+              uniqueTracks.set(m.track_b.spotify_id, m.track_b);
+            }
+            const trackRows = Array.from(uniqueTracks.values()).map((track) => ({
+              spotify_id: track.spotify_id,
+              title: track.title,
+              artist: track.artist,
+              album_art_url: track.album_art_url,
+              popularity: track.popularity,
+              album_name: track.album_name ?? null,
+              release_year: track.release_year ?? null,
+              duration_ms: track.duration_ms ?? null,
+              explicit: Boolean(track.explicit),
+              preview_url: track.preview_url ?? null,
+              spotify_url: track.spotify_url ?? null,
+              isrc: track.isrc ?? null,
+              popularity_source: track.popularity_source ?? 'hybrid',
+            }));
+            if (trackRows.length > 0) {
+              await adminSupabase.from('tracks').upsert(trackRows, { onConflict: 'spotify_id' });
+            }
+          } catch {
+            // Non-blocking catalog enrichment
           }
         }
 

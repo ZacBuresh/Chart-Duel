@@ -1,7 +1,7 @@
 import type { FeedbackTopic } from '../../services/monitoring';
 import type { RankGrade } from '../../services/scoring';
 import type { AppLanguage } from '../../services/storage';
-import type { DuelCategory } from '../../services/types';
+import type { ChartRunDifficultyTierId, DuelCategory } from '../../services/types';
 
 export type { AppLanguage };
 
@@ -89,6 +89,10 @@ export interface TranslationDictionary {
     qrModeDescription: string;
     infiniteModeTitle: string;
     infiniteModeDescription: string;
+    infiniteBadge: string;
+    infiniteHighScore: (formattedScore: string) => string;
+    infinitePlayCta: string;
+    infiniteResumeCta: string;
     feedbackBannerA11y: string;
     feedbackBannerTitle: string;
     feedbackBannerSubtitle: string;
@@ -129,6 +133,47 @@ export interface TranslationDictionary {
     nextButton: string;
     nextCardA11y: string;
     inspectShortcuts: string;
+  };
+  chartRun: {
+    modeBadge: string;
+    roundHeader: (roundNumber: number) => string;
+    scoreLabel: string;
+    bestLabel: (formattedScore: string) => string;
+    newBestBadge: string;
+    heartsA11y: (hearts: number, maxHearts: number) => string;
+    heartRecoveryLabel: (current: number, target: number) => string;
+    heartRestoredToast: string;
+    goldHeartEarnedToast: string;
+    heartLostToast: string;
+    fullHeartsLabel: string;
+    maxHeartsLabel: string;
+    difficultyTiers: Record<ChartRunDifficultyTierId, string>;
+    loadingTitle: string;
+    loadingSubtitle: string;
+    loadingNextBatchTitle: string;
+    loadErrorTitle: string;
+    loadErrorHttp: (status: number) => string;
+    loadErrorNetwork: string;
+    loadErrorFallback: string;
+    gameOverBadge: string;
+    gameOverTitle: string;
+    newHighScoreTitle: string;
+    finalScoreLabel: string;
+    highScoreLabel: string;
+    roundsSurvivedLabel: string;
+    accuracyLabel: string;
+    bestStreakLabel: string;
+    heartsRestoredLabel: string;
+    playAgainButton: string;
+    playAgainA11y: string;
+    shareRunButton: string;
+    shareRunA11y: string;
+    shareRunMessage: (params: {
+      formattedScore: string;
+      formattedHighScore: string;
+      roundsPlayed: number;
+      bestStreak: number;
+    }) => string;
   };
   trackCard: {
     anchorLabel: string;
@@ -364,9 +409,13 @@ const en: TranslationDictionary = {
     qrModeTitle: 'QR Lobby Live Duel',
     qrModeDescription:
       "Scan a friend's room code to face off head-to-head on the exact same live track deck.",
-    infiniteModeTitle: 'Chart Run (Infinite Survival)',
+    infiniteModeTitle: 'Chart Run - Infinite Survival',
     infiniteModeDescription:
-      'Endless higher-or-lower streak challenge across global charts until your first miss.',
+      'Unlimited all-genre survival with 3 hearts, no timer, and tighter matchups as you climb. Heal a heart every 5 correct guesses.',
+    infiniteBadge: 'UNLIMITED PLAY',
+    infiniteHighScore: (formattedScore) => `High Score: ${formattedScore}`,
+    infinitePlayCta: 'Play Chart Run',
+    infiniteResumeCta: 'Resume Run',
     feedbackBannerA11y: 'Send feedback or report a bug',
     feedbackBannerTitle: 'Send Feedback or Report a Bug',
     feedbackBannerSubtitle: 'Share ideas, song issues, or bugs directly with the creator',
@@ -408,6 +457,50 @@ const en: TranslationDictionary = {
     nextButton: 'Next',
     nextCardA11y: 'Next Card',
     inspectShortcuts: 'Shortcuts: ← / A Prev • → / D Next • R Summary',
+  },
+  chartRun: {
+    modeBadge: 'All-Genre Survival',
+    roundHeader: (roundNumber) => `Round #${roundNumber}`,
+    scoreLabel: 'Score',
+    bestLabel: (formattedScore) => `Best ${formattedScore}`,
+    newBestBadge: 'NEW RECORD',
+    heartsA11y: (hearts, maxHearts) => `${hearts} of ${maxHearts} hearts remaining`,
+    heartRecoveryLabel: (current, target) => `${current}/${target} to heal`,
+    heartRestoredToast: '+1 Heart!',
+    goldHeartEarnedToast: '+1 Gold Heart!',
+    heartLostToast: '-1 Heart',
+    fullHeartsLabel: 'Full Health',
+    maxHeartsLabel: 'Max Hearts',
+    difficultyTiers: {
+      warmup: 'Warm-Up',
+      rising: 'Rising Heat',
+      veteran: 'Chart Veteran',
+      tight: 'Tight Race',
+      razor: 'Razor Thin',
+      sudden: 'Sudden Margin',
+    },
+    loadingTitle: 'Loading Chart Run...',
+    loadingSubtitle: 'Shuffling brand-new tracks across global charts',
+    loadingNextBatchTitle: 'Loading Next Wave of Tracks...',
+    loadErrorTitle: "Couldn't Load Chart Run",
+    loadErrorHttp: (status) => `Could not load Chart Run tracks (HTTP ${status}).`,
+    loadErrorNetwork: 'Network error while fetching fresh Chart Run tracks.',
+    loadErrorFallback: 'No tracks returned for Chart Run right now.',
+    gameOverBadge: 'Run Complete',
+    gameOverTitle: 'Out of Hearts',
+    newHighScoreTitle: 'New High Score!',
+    finalScoreLabel: 'Run Score',
+    highScoreLabel: 'High Score',
+    roundsSurvivedLabel: 'Rounds',
+    accuracyLabel: 'Accuracy',
+    bestStreakLabel: 'Best Streak',
+    heartsRestoredLabel: 'Healed',
+    playAgainButton: 'Play Again',
+    playAgainA11y: 'Start a brand-new Chart Run',
+    shareRunButton: 'Share Run',
+    shareRunA11y: 'Share Chart Run score',
+    shareRunMessage: ({ formattedScore, formattedHighScore, roundsPlayed, bestStreak }) =>
+      `Chart Duel — Chart Run (Infinite Survival)\nScore: ${formattedScore} • High Score: ${formattedHighScore}\nRounds: ${roundsPlayed} • Best Streak: ${bestStreak}\nhttps://chartduel.app`,
   },
   trackCard: {
     anchorLabel: 'Anchor Track',
@@ -701,9 +794,13 @@ const es: TranslationDictionary = {
     qrModeTitle: 'Duelo en vivo con sala QR',
     qrModeDescription:
       'Escanea el código de sala de un amigo para competir cara a cara con exactamente el mismo mazo en vivo.',
-    infiniteModeTitle: 'Racha infinita (Supervivencia)',
+    infiniteModeTitle: 'Chart Run - Supervivencia Infinita',
     infiniteModeDescription:
-      'Desafío infinito de mayor o menor por las listas globales hasta tu primer fallo.',
+      'Supervivencia ilimitada de todos los géneros con 3 corazones, sin reloj y duelos cada vez más cerrados. Recupera 1 corazón cada 5 aciertos.',
+    infiniteBadge: 'JUEGO ILIMITADO',
+    infiniteHighScore: (formattedScore) => `Récord: ${formattedScore}`,
+    infinitePlayCta: 'Jugar Chart Run',
+    infiniteResumeCta: 'Reanudar partida',
     feedbackBannerA11y: 'Enviar comentarios o reportar un error',
     feedbackBannerTitle: 'Enviar comentarios o reportar un error',
     feedbackBannerSubtitle:
@@ -746,6 +843,50 @@ const es: TranslationDictionary = {
     nextButton: 'Sig.',
     nextCardA11y: 'Siguiente carta',
     inspectShortcuts: 'Atajos: ← / A Ant. • → / D Sig. • R Resumen',
+  },
+  chartRun: {
+    modeBadge: 'Supervivencia Global',
+    roundHeader: (roundNumber) => `Ronda #${roundNumber}`,
+    scoreLabel: 'Puntos',
+    bestLabel: (formattedScore) => `Récord ${formattedScore}`,
+    newBestBadge: 'NUEVO RÉCORD',
+    heartsA11y: (hearts, maxHearts) => `${hearts} de ${maxHearts} corazones restantes`,
+    heartRecoveryLabel: (current, target) => `${current}/${target} para curar`,
+    heartRestoredToast: '¡+1 Corazón!',
+    goldHeartEarnedToast: '¡+1 Corazón Dorado!',
+    heartLostToast: '-1 Corazón',
+    fullHeartsLabel: 'Salud completa',
+    maxHeartsLabel: 'Corazones máx.',
+    difficultyTiers: {
+      warmup: 'Calentamiento',
+      rising: 'Subiendo el ritmo',
+      veteran: 'Veterano',
+      tight: 'Duelo cerrado',
+      razor: 'Al límite',
+      sudden: 'Margen mínimo',
+    },
+    loadingTitle: 'Cargando Chart Run...',
+    loadingSubtitle: 'Mezclando canciones nuevas de las listas globales',
+    loadingNextBatchTitle: 'Cargando nueva tanda de canciones...',
+    loadErrorTitle: 'No se pudo cargar Chart Run',
+    loadErrorHttp: (status) => `No se pudieron cargar las canciones de Chart Run (HTTP ${status}).`,
+    loadErrorNetwork: 'Error de red al obtener nuevas canciones para Chart Run.',
+    loadErrorFallback: 'No se devolvieron canciones para Chart Run.',
+    gameOverBadge: 'Partida terminada',
+    gameOverTitle: 'Sin corazones',
+    newHighScoreTitle: '¡Nuevo récord!',
+    finalScoreLabel: 'Puntuación',
+    highScoreLabel: 'Récord',
+    roundsSurvivedLabel: 'Rondas',
+    accuracyLabel: 'Precisión',
+    bestStreakLabel: 'Mejor racha',
+    heartsRestoredLabel: 'Curados',
+    playAgainButton: 'Jugar otra vez',
+    playAgainA11y: 'Empezar una nueva partida de Chart Run',
+    shareRunButton: 'Compartir',
+    shareRunA11y: 'Compartir puntuación de Chart Run',
+    shareRunMessage: ({ formattedScore, formattedHighScore, roundsPlayed, bestStreak }) =>
+      `Chart Duel — Chart Run (Supervivencia Infinita)\nPuntuación: ${formattedScore} • Récord: ${formattedHighScore}\nRondas: ${roundsPlayed} • Mejor racha: ${bestStreak}\nhttps://chartduel.app`,
   },
   trackCard: {
     anchorLabel: 'Canción base',
@@ -1044,9 +1185,13 @@ const fr: TranslationDictionary = {
     qrModeTitle: 'Duel en direct via salon QR',
     qrModeDescription:
       "Scannez le code d'un ami pour vous affronter en tête-à-tête sur exactement la même série de titres.",
-    infiniteModeTitle: 'Série infinie (Survie)',
+    infiniteModeTitle: 'Chart Run - Survie Infinie',
     infiniteModeDescription:
-      "Défi sans fin de plus ou moins à travers les classements mondiaux jusqu'à votre première erreur.",
+      'Survie illimitée tous genres avec 3 cœurs, sans chrono et des écarts de plus en plus serrés. Gagnez 1 cœur toutes les 5 bonnes réponses.',
+    infiniteBadge: 'JEU ILLIMITÉ',
+    infiniteHighScore: (formattedScore) => `Record : ${formattedScore}`,
+    infinitePlayCta: 'Jouer à Chart Run',
+    infiniteResumeCta: 'Reprendre la partie',
     feedbackBannerA11y: 'Envoyer un avis ou signaler un problème',
     feedbackBannerTitle: 'Envoyer un avis ou signaler un problème',
     feedbackBannerSubtitle:
@@ -1089,6 +1234,50 @@ const fr: TranslationDictionary = {
     nextButton: 'Suiv.',
     nextCardA11y: 'Carte suivante',
     inspectShortcuts: 'Raccourcis : ← / A / Q Préc. • → / D Suiv. • R Résumé',
+  },
+  chartRun: {
+    modeBadge: 'Survie Tous Genres',
+    roundHeader: (roundNumber) => `Manche #${roundNumber}`,
+    scoreLabel: 'Score',
+    bestLabel: (formattedScore) => `Record ${formattedScore}`,
+    newBestBadge: 'NOUVEAU RECORD',
+    heartsA11y: (hearts, maxHearts) => `${hearts} cœurs sur ${maxHearts} restants`,
+    heartRecoveryLabel: (current, target) => `${current}/${target} pour soigner`,
+    heartRestoredToast: '+1 Cœur !',
+    goldHeartEarnedToast: '+1 Cœur doré !',
+    heartLostToast: '-1 Cœur',
+    fullHeartsLabel: 'Vie complète',
+    maxHeartsLabel: 'Cœurs max',
+    difficultyTiers: {
+      warmup: 'Échauffement',
+      rising: 'Montée en tension',
+      veteran: 'Vétéran',
+      tight: 'Duel serré',
+      razor: 'Sur le fil',
+      sudden: 'Marge infime',
+    },
+    loadingTitle: 'Chargement de Chart Run...',
+    loadingSubtitle: 'Sélection de nouveaux titres à travers les classements mondiaux',
+    loadingNextBatchTitle: 'Chargement de la vague suivante...',
+    loadErrorTitle: 'Impossible de charger Chart Run',
+    loadErrorHttp: (status) => `Impossible de charger les titres de Chart Run (HTTP ${status}).`,
+    loadErrorNetwork: 'Erreur réseau lors de la récupération de nouveaux titres.',
+    loadErrorFallback: 'Aucun titre renvoyé pour Chart Run pour le moment.',
+    gameOverBadge: 'Partie terminée',
+    gameOverTitle: 'Plus de cœurs',
+    newHighScoreTitle: 'Nouveau record !',
+    finalScoreLabel: 'Score',
+    highScoreLabel: 'Record',
+    roundsSurvivedLabel: 'Manches',
+    accuracyLabel: 'Précision',
+    bestStreakLabel: 'Meilleure série',
+    heartsRestoredLabel: 'Soignés',
+    playAgainButton: 'Rejouer',
+    playAgainA11y: 'Lancer une nouvelle partie de Chart Run',
+    shareRunButton: 'Partager',
+    shareRunA11y: 'Partager le score de Chart Run',
+    shareRunMessage: ({ formattedScore, formattedHighScore, roundsPlayed, bestStreak }) =>
+      `Chart Duel — Chart Run (Survie Infinie)\nScore : ${formattedScore} • Record : ${formattedHighScore}\nManches : ${roundsPlayed} • Meilleure série : ${bestStreak}\nhttps://chartduel.app`,
   },
   trackCard: {
     anchorLabel: 'Titre de référence',
