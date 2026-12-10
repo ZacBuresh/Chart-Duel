@@ -1,6 +1,13 @@
 import {
+  isEnglishPlaylistTitle,
+  isEnglishTrack,
+  isNonEnglishGenre,
+} from './englishFilter';
+import {
   getCategoryMeta,
+  type ChartRunDifficultyTier,
   type DailyClash,
+  type Direction,
   type DuelCategory,
   type Matchup,
   type PopularitySource,
@@ -267,7 +274,7 @@ async function lookupSpotifyTrack(
 }
 
 // ============================================================================
-// 2. Deezer Public Charts & Curated Playlists (Live Pool + Global Rank)
+// 2. US-Only Track Discovery: Apple iTunes US Charts + US Deezer Playlists
 // ============================================================================
 
 interface DeezerTrackRaw {
@@ -288,6 +295,11 @@ interface DeezerTrackRaw {
     cover_xl?: string;
     cover_medium?: string;
   };
+  // Optional metadata attached when seeded from Apple Music US Top Songs RSS
+  _itunesGenre?: string;
+  _itunesPreviewUrl?: string;
+  _itunesArtworkUrl?: string;
+  _itunesReleaseDate?: string;
 }
 
 interface DeezerListResponse {
@@ -304,18 +316,63 @@ interface DeezerPlaylistSearchResponse {
   data?: DeezerPlaylistRaw[];
 }
 
-const DEEZER_GENRE_IDS: Record<DuelCategory, number[]> = {
-  general: [0],
-  pop: [132],
-  rap: [116],
-  rock: [152, 85],
+interface AppleRssEntryRaw {
+  'im:name'?: { label?: string };
+  'im:artist'?: { label?: string };
+  'im:collection'?: { 'im:name'?: { label?: string } };
+  'im:image'?: { label?: string }[];
+  'im:releaseDate'?: { label?: string };
+  category?: { attributes?: { label?: string } };
+  link?:
+    | { attributes?: { rel?: string; href?: string } }
+    | { attributes?: { rel?: string; href?: string } }[];
+}
+
+interface AppleRssResponse {
+  feed?: {
+    entry?: AppleRssEntryRaw[];
+  };
+}
+
+// Apple iTunes US Top Songs RSS genre IDs (US storefront only)
+const APPLE_US_RSS_GENRES: Record<DuelCategory, string[]> = {
+  general: [''],
+  pop: ['14'],
+  rap: ['18'],
+  rock: ['21', '20'], // Rock + Alternative
 };
 
+// US-focused multi-era Deezer playlist queries (never global/worldwide/latin)
 const DEEZER_PLAYLIST_QUERIES: Record<DuelCategory, string[]> = {
-  general: ['top global hits', 'biggest songs of all time', 'billboard hot 100', 'top 50 worldwide'],
-  pop: ['top pop hits', 'pop classics', 'best pop songs', 'pop hits 2020s'],
-  rap: ['rap hits', 'hip hop classics', 'best rap songs', 'top hip hop'],
-  rock: ['classic rock hits', 'greatest rock songs', 'rock anthems', 'alternative rock hits'],
+  general: [
+    'billboard hot 100',
+    'top 50 usa',
+    'us top hits',
+    'american greatest hits',
+    '90s us hits',
+    '2000s billboard hits',
+  ],
+  pop: [
+    'us pop hits',
+    'billboard pop hits',
+    'american pop classics',
+    '2010s us pop hits',
+    'pop hits usa',
+  ],
+  rap: [
+    'us rap hits',
+    'billboard hip hop',
+    'american hip hop classics',
+    '90s us hip hop',
+    'us trap hits',
+  ],
+  rock: [
+    'classic rock usa',
+    'american rock anthems',
+    'billboard rock hits',
+    '90s grunge rock',
+    '80s classic rock hits',
+  ],
 };
 
 export async function fetchFreshDeezerPreview(deezerId: number): Promise<string | null> {
@@ -329,28 +386,139 @@ export async function fetchFreshDeezerPreview(deezerId: number): Promise<string 
   return track?.preview?.trim() || null;
 }
 
+async function lookupDeezerTrack(title: string, artist: string): Promise<DeezerTrackRaw | null> {
+  const cleanTitle = title.replace(/"/g, '').trim();
+  const primaryArtist =
+    artist
+      .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]
+      ?.replace(/"/g, '')
+      .trim() || artist.replace(/"/g, '').trim();
+
+  const exactQuery = `artist:"${primaryArtist}" track:"${cleanTitle}"`;
+  const exact = await fetchJsonWithRetry<DeezerListResponse>(
+    `https://api.deezer.com/search?q=${encodeURIComponent(exactQuery)}&limit=3`,
+    undefined,
+    5000,
+    0
+  );
+  const exactHit = exact?.data?.find((item) => item?.id && (item.rank ?? 0) > 0);
+  if (exactHit) return exactHit;
+
+  const fallback = await fetchJsonWithRetry<DeezerListResponse>(
+    `https://api.deezer.com/search?q=${encodeURIComponent(`${primaryArtist} ${cleanTitle}`)}&limit=3`,
+    undefined,
+    5000,
+    0
+  );
+  const targetTitle = normalizeKey(cleanTitle);
+  const targetArtist = normalizeKey(primaryArtist);
+  const matchesArtist = (item: DeezerTrackRaw) => {
+    const candidateArtist = normalizeKey(item.artist?.name ?? '');
+    return (
+      Boolean(candidateArtist) &&
+      (candidateArtist.includes(targetArtist) || targetArtist.includes(candidateArtist))
+    );
+  };
+  return (
+    fallback?.data?.find(
+      (item) =>
+        item?.id &&
+        (item.rank ?? 0) > 0 &&
+        matchesArtist(item) &&
+        normalizeKey(item.title_short || item.title || '') === targetTitle
+    ) ??
+    fallback?.data?.find((item) => item?.id && (item.rank ?? 0) > 0 && matchesArtist(item)) ??
+    null
+  );
+}
+
+async function fetchAppleUsChartCandidates(category: DuelCategory): Promise<DeezerTrackRaw[]> {
+  const genres = APPLE_US_RSS_GENRES[category];
+  const limit = genres.length > 1 ? 50 : 100;
+
+  const responses = await Promise.all(
+    genres.map((genreId) => {
+      const genreSegment = genreId ? `/genre=${genreId}` : '';
+      return fetchJsonWithRetry<AppleRssResponse>(
+        `https://itunes.apple.com/us/rss/topsongs/limit=${limit}${genreSegment}/json`,
+        undefined,
+        6000,
+        0
+      );
+    })
+  );
+
+  const collected: DeezerTrackRaw[] = [];
+  for (const res of responses) {
+    const entries = res?.feed?.entry ?? [];
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i];
+      const title = entry?.['im:name']?.label?.trim();
+      const artist = entry?.['im:artist']?.label?.trim();
+      if (!title || !artist || !isCleanStudioTrack(title)) continue;
+
+      const albumName = entry?.['im:collection']?.['im:name']?.label?.trim();
+      const genre = entry?.category?.attributes?.label?.trim();
+      if (
+        !isEnglishTrack({
+          title,
+          artist,
+          albumName,
+          genre,
+        })
+      ) {
+        continue;
+      }
+
+      const links = Array.isArray(entry?.link)
+        ? entry.link
+        : entry?.link
+          ? [entry.link]
+          : [];
+      const previewUrl = links.find((l) => l?.attributes?.rel === 'enclosure')?.attributes?.href;
+      const images = entry?.['im:image'] ?? [];
+      const rawArt = images[images.length - 1]?.label;
+      const artworkUrl = rawArt ? rawArt.replace(/\d+x\d+bb/i, '600x600bb') : undefined;
+      const releaseDate = entry?.['im:releaseDate']?.label;
+
+      // Placeholder rank from US chart position (replaced by live Deezer rank during enrichment)
+      const estimatedRank = Math.max(450000, 960000 - i * 4500);
+      collected.push({
+        id: 0,
+        title,
+        title_short: title,
+        rank: estimatedRank,
+        preview: previewUrl,
+        release_date: releaseDate,
+        artist: { name: artist },
+        album: {
+          title: albumName,
+          cover_big: artworkUrl,
+        },
+        _itunesGenre: genre,
+        _itunesPreviewUrl: previewUrl,
+        _itunesArtworkUrl: artworkUrl,
+        _itunesReleaseDate: releaseDate,
+      });
+    }
+  }
+  return collected;
+}
+
 async function fetchLiveCatalogPool(
   category: DuelCategory,
   rng: () => number
 ): Promise<DeezerTrackRaw[]> {
-  const genreIds = DEEZER_GENRE_IDS[category];
-  const playlistQueries = seededShuffle(DEEZER_PLAYLIST_QUERIES[category], rng).slice(0, 2);
+  const playlistQueries = seededShuffle(DEEZER_PLAYLIST_QUERIES[category], rng).slice(0, 3);
 
-  // Fetch official live genre charts + search for top public playlists in this genre
-  const [chartResponses, playlistSearchResponses] = await Promise.all([
-    Promise.all(
-      genreIds.map((genreId) =>
-        fetchJsonWithRetry<DeezerListResponse>(
-          `https://api.deezer.com/chart/${genreId}/tracks?limit=50`,
-          undefined,
-          7000
-        )
-      )
-    ),
+  // Pull official Apple Music US charts + US-focused English Deezer playlists
+  // (never Deezer's France/global /chart/ endpoints)
+  const [appleUsTracks, playlistSearchResponses] = await Promise.all([
+    fetchAppleUsChartCandidates(category),
     Promise.all(
       playlistQueries.map((query) =>
         fetchJsonWithRetry<DeezerPlaylistSearchResponse>(
-          `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=6`,
+          `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=8`,
           undefined,
           7000
         )
@@ -358,35 +526,51 @@ async function fetchLiveCatalogPool(
     ),
   ]);
 
-  // Pick up to 3 rich playlists from the search results using today's seeded RNG
+  // Pick up to 4 English-titled playlists from the search results using today's seeded RNG
   const candidatePlaylists: DeezerPlaylistRaw[] = [];
   const seenPlaylistIds = new Set<number>();
   for (const res of playlistSearchResponses) {
     for (const pl of res?.data ?? []) {
-      if (pl?.id && (pl.nb_tracks ?? 0) >= 20 && !seenPlaylistIds.has(pl.id)) {
+      if (
+        pl?.id &&
+        (pl.nb_tracks ?? 0) >= 20 &&
+        !seenPlaylistIds.has(pl.id) &&
+        isEnglishPlaylistTitle(pl.title ?? '')
+      ) {
         seenPlaylistIds.add(pl.id);
         candidatePlaylists.push(pl);
       }
     }
   }
 
-  const chosenPlaylists = seededShuffle(candidatePlaylists, rng).slice(0, 3);
+  const chosenPlaylists = seededShuffle(candidatePlaylists, rng).slice(0, 4);
   const playlistTrackResponses = await Promise.all(
     chosenPlaylists.map((pl) =>
       fetchJsonWithRetry<DeezerListResponse>(
-        `https://api.deezer.com/playlist/${pl.id}/tracks?limit=40`,
+        `https://api.deezer.com/playlist/${pl.id}/tracks?limit=45`,
         undefined,
         7000
       )
     )
   );
 
-  const collected: DeezerTrackRaw[] = [];
-  for (const res of [...chartResponses, ...playlistTrackResponses]) {
+  const collected: DeezerTrackRaw[] = [...appleUsTracks];
+  for (const res of playlistTrackResponses) {
     for (const item of res?.data ?? []) {
-      if (item?.id && (item.title_short || item.title) && item.artist?.name) {
-        collected.push(item);
+      const title = (item?.title_short || item?.title || '').trim();
+      const artist = (item?.artist?.name || '').trim();
+      if (!item?.id || !title || !artist) continue;
+      if (
+        !isEnglishTrack({
+          title,
+          artist,
+          albumName: item.album?.title,
+          isrc: item.isrc,
+        })
+      ) {
+        continue;
       }
+      collected.push(item);
     }
   }
   return collected;
@@ -400,6 +584,7 @@ interface ItunesTrackRaw {
   trackName?: string;
   artistName?: string;
   collectionName?: string;
+  primaryGenreName?: string;
   releaseDate?: string;
   previewUrl?: string;
   artworkUrl100?: string;
@@ -423,7 +608,7 @@ async function lookupItunesTrack(
 
   const term = `${primaryArtist} ${title}`;
   const data = await fetchJsonWithRetry<ItunesSearchResponse>(
-    `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=3`,
+    `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=US&entity=song&limit=3`,
     undefined,
     5000,
     0
@@ -454,14 +639,45 @@ export async function lookupItunesPreviewUrl(
 // ============================================================================
 
 async function enrichCandidateTrack(
-  raw: DeezerTrackRaw,
+  rawInput: DeezerTrackRaw,
   spotifyToken: string | null
 ): Promise<Track | null> {
-  const baseTitle = (raw.title_short || raw.title || '').trim();
-  const baseArtist = (raw.artist?.name || '').trim();
+  const initialTitle = (rawInput.title_short || rawInput.title || '').trim();
+  const initialArtist = (rawInput.artist?.name || '').trim();
+  if (!initialTitle || !initialArtist || !isCleanStudioTrack(initialTitle)) return null;
+
+  if (
+    !isEnglishTrack({
+      title: initialTitle,
+      artist: initialArtist,
+      albumName: rawInput.album?.title,
+      isrc: rawInput.isrc,
+      genre: rawInput._itunesGenre,
+    })
+  ) {
+    return null;
+  }
+
+  // If this candidate came from Apple Music US RSS (id === 0), resolve its live Deezer rank + ISRC
+  let raw = rawInput;
+  if (rawInput.id === 0) {
+    const dz = await lookupDeezerTrack(initialTitle, initialArtist);
+    if (dz?.id) {
+      raw = {
+        ...dz,
+        _itunesGenre: rawInput._itunesGenre,
+        _itunesPreviewUrl: rawInput._itunesPreviewUrl,
+        _itunesArtworkUrl: rawInput._itunesArtworkUrl,
+        _itunesReleaseDate: rawInput._itunesReleaseDate,
+      };
+    }
+  }
+
+  const baseTitle = (raw.title_short || raw.title || initialTitle).trim();
+  const baseArtist = (raw.artist?.name || initialArtist).trim();
   if (!baseTitle || !baseArtist || !isCleanStudioTrack(baseTitle)) return null;
 
-  const deezerPop = typeof raw.rank === 'number' ? calibrateDeezerRank(raw.rank) : 0;
+  const deezerPop = raw.id > 0 && typeof raw.rank === 'number' ? calibrateDeezerRank(raw.rank) : 0;
 
   // Enrich with Spotify Web API (official 640px artwork, album/year/explicit, Spotify URL, and popularity if present)
   const sp = spotifyToken
@@ -486,19 +702,34 @@ async function enrichCandidateTrack(
     return null;
   }
 
-  // Prioritize non-expiring Apple iTunes previews (Deezer signed `hdnea` URLs expire into HTTP 403)
-  let previewUrl: string | null = sp?.preview_url || null;
-  let previewSource: 'itunes' | 'spotify' | 'deezer' | null = previewUrl ? 'spotify' : null;
+  // Prioritize non-expiring Apple iTunes US previews (and verify US primaryGenreName)
+  let previewUrl: string | null = raw._itunesPreviewUrl || sp?.preview_url || null;
+  let previewSource: 'itunes' | 'spotify' | 'deezer' | null = raw._itunesPreviewUrl
+    ? 'itunes'
+    : sp?.preview_url
+      ? 'spotify'
+      : null;
   let albumArtUrl =
     sp?.album?.images?.[0]?.url ||
     raw.album?.cover_big ||
     raw.album?.cover_xl ||
     raw.album?.cover_medium ||
+    raw._itunesArtworkUrl ||
     '';
-  let releaseYear = sp?.album?.release_date?.slice(0, 4) || raw.release_date?.slice(0, 4);
+  let releaseYear =
+    sp?.album?.release_date?.slice(0, 4) ||
+    raw.release_date?.slice(0, 4) ||
+    raw._itunesReleaseDate?.slice(0, 4);
+  let itunesGenre = raw._itunesGenre ?? null;
 
-  if (!previewUrl || !albumArtUrl || !releaseYear) {
+  if (!previewUrl || !albumArtUrl || !releaseYear || !itunesGenre) {
     const itunes = await lookupItunesTrack(baseTitle, baseArtist);
+    if (itunes?.primaryGenreName) {
+      itunesGenre = itunes.primaryGenreName;
+      if (isNonEnglishGenre(itunesGenre)) {
+        return null;
+      }
+    }
     if (!previewUrl && itunes?.previewUrl) {
       previewUrl = itunes.previewUrl;
       previewSource = 'itunes';
@@ -519,26 +750,44 @@ async function enrichCandidateTrack(
 
   if (!albumArtUrl) return null;
 
+  const finalTitle = sp?.name?.trim() || baseTitle;
   const finalArtists = sp?.artists?.length
     ? sp.artists.map((a) => a.name).filter(Boolean).join(', ')
     : baseArtist;
+  const finalAlbumName = sp?.album?.name ?? raw.album?.title;
+  const finalIsrc = sp?.external_ids?.isrc ?? raw.isrc ?? null;
+
+  // Final English-only verification across canonicalized Spotify/Deezer/iTunes metadata
+  if (
+    !isEnglishTrack({
+      title: finalTitle,
+      artist: finalArtists,
+      albumName: finalAlbumName,
+      isrc: finalIsrc,
+      genre: itunesGenre,
+    })
+  ) {
+    return null;
+  }
+
+  const fallbackId = raw.id > 0 ? `dz_${raw.id}` : `us_${hashSeed(`${finalArtists}::${finalTitle}`)}`;
 
   return {
-    id: sp?.id ? `sp_${sp.id}` : `dz_${raw.id}`,
-    spotify_id: sp?.id ?? `dz_${raw.id}`,
-    title: sp?.name?.trim() || baseTitle,
+    id: sp?.id ? `sp_${sp.id}` : fallbackId,
+    spotify_id: sp?.id ?? fallbackId,
+    title: finalTitle,
     artist: finalArtists,
     album_art_url: albumArtUrl,
     popularity,
-    album_name: sp?.album?.name ?? raw.album?.title,
+    album_name: finalAlbumName,
     release_year: releaseYear && /^\d{4}$/.test(releaseYear) ? releaseYear : undefined,
     duration_ms: sp?.duration_ms ?? (raw.duration ? raw.duration * 1000 : undefined),
     explicit: Boolean(sp?.explicit ?? raw.explicit_lyrics),
     preview_url: previewUrl,
     preview_source: previewSource,
-    deezer_id: raw.id,
+    deezer_id: raw.id > 0 ? raw.id : null,
     spotify_url: sp?.id ? (sp.external_urls?.spotify ?? `https://open.spotify.com/track/${sp.id}`) : null,
-    isrc: sp?.external_ids?.isrc ?? raw.isrc ?? null,
+    isrc: finalIsrc,
     popularity_source: popularitySource,
   };
 }
@@ -637,6 +886,17 @@ function dedupeCandidates(items: DeezerTrackRaw[], rng: () => number): DeezerTra
     const title = (item.title_short || item.title || '').trim();
     const artist = (item.artist?.name || '').trim();
     if (!title || !artist || !isCleanStudioTrack(title)) continue;
+    if (
+      !isEnglishTrack({
+        title,
+        artist,
+        albumName: item.album?.title,
+        isrc: item.isrc,
+        genre: item._itunesGenre,
+      })
+    ) {
+      continue;
+    }
 
     const titleKey = `${normalizeKey(artist)}::${normalizeKey(title)}`;
     const artistKey = normalizeKey(artist);
@@ -788,7 +1048,7 @@ export async function generateDailyClash(
   options: GenerateDailyClashOptions
 ): Promise<GenerateDailyClashResult> {
   const { playDate, category, spotifyClientId, spotifyClientSecret } = options;
-  const rng = createSeededRng(`${playDate}:${category}:v2`);
+  const rng = createSeededRng(`${playDate}:${category}:v3-en`);
   const categoryMeta = getCategoryMeta(category);
 
   const [spotifyToken, catalogPool] = await Promise.all([
@@ -822,4 +1082,438 @@ export async function generateDailyClash(
     },
     pipeline,
   };
+}
+
+// ============================================================================
+// 5. Chart Run — Infinite Survival: Shrinking-Delta Selector & Broad Pool
+// ============================================================================
+
+export const CHART_RUN_BATCH_SIZE = 15;
+export const CHART_RUN_PREFETCH_THRESHOLD = 5;
+const CHART_RUN_ARTIST_COOLDOWN = 10;
+
+export const CHART_RUN_DIFFICULTY_TIERS: readonly ChartRunDifficultyTier[] = [
+  { id: 'warmup', minRound: 0, minDelta: 30, maxDelta: 39 },
+  { id: 'rising', minRound: 8, minDelta: 22, maxDelta: 32 },
+  { id: 'veteran', minRound: 18, minDelta: 14, maxDelta: 25 },
+  { id: 'tight', minRound: 30, minDelta: 8, maxDelta: 15 },
+  { id: 'razor', minRound: 45, minDelta: 4, maxDelta: 8 },
+  { id: 'sudden', minRound: 64, minDelta: 1, maxDelta: 4 },
+] as const;
+
+export function getDifficultyTierForRound(roundIndex: number): ChartRunDifficultyTier {
+  const safeRound = Math.max(0, Math.floor(roundIndex));
+  for (let i = CHART_RUN_DIFFICULTY_TIERS.length - 1; i >= 0; i -= 1) {
+    if (safeRound >= CHART_RUN_DIFFICULTY_TIERS[i].minRound) {
+      return CHART_RUN_DIFFICULTY_TIERS[i];
+    }
+  }
+  return CHART_RUN_DIFFICULTY_TIERS[0];
+}
+
+export function getPrimaryArtistKey(artist: string): string {
+  const primary = artist.split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b/i)[0] ?? artist;
+  return normalizeKey(primary);
+}
+
+function getTrackSongKey(track: Pick<Track, 'title' | 'artist'>): string {
+  return `${getPrimaryArtistKey(track.artist)}::${normalizeKey(track.title)}`;
+}
+
+export interface SelectDifficultyChainedOptions {
+  pool: readonly Track[];
+  startRound: number;
+  batchSize?: number;
+  anchorTrack: Track | null;
+  excludeRunTrackIds?: Iterable<string>;
+  recentTrackIds?: Iterable<string>;
+  recentArtists?: readonly string[];
+  seed: string;
+}
+
+export interface SelectDifficultyChainedResult {
+  matchups: Matchup[];
+  nextAnchor: Track | null;
+}
+
+function deltaDistanceFromBand(delta: number, minDelta: number, maxDelta: number): number {
+  if (delta < minDelta) return minDelta - delta;
+  if (delta > maxDelta) return delta - maxDelta;
+  return 0;
+}
+
+/**
+ * Builds a chained batch of matchups from a large track pool where the target
+ * popularity delta |popB - popA| shrinks progressively with `startRound`, while:
+ * - Strictly forbidding equal adjacent popularities (delta >= 1)
+ * - Strictly forbidding repeats within the same run (`excludeRunTrackIds`)
+ * - Strongly preferring unseen tracks (`recentTrackIds` soft exclusion with LRU wrap-around)
+ * - Spacing out repeated primary artists (`CHART_RUN_ARTIST_COOLDOWN`)
+ * - Steering late-game anchors away from extreme dead ends and balancing UP/DOWN streaks
+ */
+export function selectDifficultyChainedTracks(
+  options: SelectDifficultyChainedOptions
+): SelectDifficultyChainedResult {
+  const {
+    pool,
+    startRound,
+    batchSize = CHART_RUN_BATCH_SIZE,
+    anchorTrack,
+    excludeRunTrackIds = [],
+    recentTrackIds = [],
+    recentArtists = [],
+    seed,
+  } = options;
+
+  const rng = createSeededRng(`${seed}:${startRound}:chart-run`);
+
+  // Dedupe incoming pool by track ID and normalized artist::title
+  const dedupedPool: Track[] = [];
+  const seenPoolIds = new Set<string>();
+  const seenPoolSongs = new Set<string>();
+  for (const track of seededShuffle([...pool], rng)) {
+    if (!track?.id || !track.title || !track.artist || !track.album_art_url) continue;
+    if (!Number.isFinite(track.popularity) || track.popularity < 1 || track.popularity > 100) {
+      continue;
+    }
+    if (
+      !isEnglishTrack({
+        title: track.title,
+        artist: track.artist,
+        albumName: track.album_name,
+        isrc: track.isrc,
+      })
+    ) {
+      continue;
+    }
+    const songKey = getTrackSongKey(track);
+    if (seenPoolIds.has(track.id) || seenPoolSongs.has(songKey)) continue;
+    seenPoolIds.add(track.id);
+    seenPoolSongs.add(songKey);
+    dedupedPool.push(track);
+  }
+
+  if (dedupedPool.length === 0) {
+    return { matchups: [], nextAnchor: anchorTrack };
+  }
+
+  const excludedRunIds = new Set<string>();
+  for (const id of excludeRunTrackIds) {
+    if (id) excludedRunIds.add(id);
+  }
+  const excludedRunSongKeys = new Set<string>();
+
+  // Map recent track ID -> recency index (0 = oldest, higher = more recently played)
+  const recentIndexMap = new Map<string, number>();
+  let recentCursor = 0;
+  for (const id of recentTrackIds) {
+    if (id) {
+      recentIndexMap.set(id, recentCursor);
+      recentCursor += 1;
+    }
+  }
+
+  const artistQueue: string[] = recentArtists
+    .map((artist) => getPrimaryArtistKey(artist))
+    .filter(Boolean)
+    .slice(-CHART_RUN_ARTIST_COOLDOWN);
+
+  const markUsed = (track: Track) => {
+    excludedRunIds.add(track.id);
+    if (track.spotify_id) excludedRunIds.add(track.spotify_id);
+    excludedRunSongKeys.add(getTrackSongKey(track));
+    const artistKey = getPrimaryArtistKey(track.artist);
+    if (artistKey) {
+      artistQueue.push(artistKey);
+      if (artistQueue.length > CHART_RUN_ARTIST_COOLDOWN) {
+        artistQueue.shift();
+      }
+    }
+  };
+
+  const isExcludedFromRun = (track: Track): boolean =>
+    excludedRunIds.has(track.id) ||
+    (Boolean(track.spotify_id) && excludedRunIds.has(track.spotify_id)) ||
+    excludedRunSongKeys.has(getTrackSongKey(track));
+
+  const getRecentOrder = (track: Track): number | null => {
+    const byId = recentIndexMap.get(track.id);
+    if (typeof byId === 'number') return byId;
+    if (track.spotify_id) {
+      const bySpotify = recentIndexMap.get(track.spotify_id);
+      if (typeof bySpotify === 'number') return bySpotify;
+    }
+    return null;
+  };
+
+  // Pick or continue the opening anchor
+  let currentAnchor: Track | null = anchorTrack;
+  if (currentAnchor) {
+    markUsed(currentAnchor);
+  } else {
+    const eligibleAnchors = dedupedPool.filter((t) => !isExcludedFromRun(t));
+    const unseenAnchors = eligibleAnchors.filter((t) => getRecentOrder(t) === null);
+    const anchorPool = unseenAnchors.length > 0 ? unseenAnchors : eligibleAnchors;
+
+    // Pick an opening anchor near either end of the recognizable range so Warm-Up (~45-50 pt gap) fits cleanly
+    const idealAnchors = anchorPool.filter(
+      (t) =>
+        ((t.popularity >= 74 && t.popularity <= 95) ||
+          (t.popularity >= 28 && t.popularity <= 50)) &&
+        Boolean(t.preview_url)
+    );
+    const corridorAnchors = anchorPool.filter((t) => t.popularity >= 25 && t.popularity <= 95);
+    const pickFrom =
+      idealAnchors.length > 0
+        ? idealAnchors
+        : corridorAnchors.length > 0
+          ? corridorAnchors
+          : anchorPool;
+
+    if (pickFrom.length === 0) {
+      return { matchups: [], nextAnchor: null };
+    }
+
+    currentAnchor = pickFrom[Math.floor(rng() * pickFrom.length)] ?? pickFrom[0];
+    markUsed(currentAnchor);
+  }
+
+  const matchups: Matchup[] = [];
+  const recentDirections: Direction[] = [];
+
+  for (let i = 0; i < batchSize; i += 1) {
+    if (!currentAnchor) break;
+
+    const roundIndex = startRound + i;
+    const tier = getDifficultyTierForRound(roundIndex);
+    const anchorPop = currentAnchor.popularity;
+    const cooledArtists = new Set(artistQueue);
+
+    const lastThreeSameDir: Direction | null =
+      recentDirections.length >= 3 &&
+      recentDirections[recentDirections.length - 1] ===
+        recentDirections[recentDirections.length - 2] &&
+      recentDirections[recentDirections.length - 2] ===
+        recentDirections[recentDirections.length - 3]
+        ? recentDirections[recentDirections.length - 1]
+        : null;
+
+    const available = dedupedPool.filter(
+      (candidate) => candidate.popularity !== anchorPop && !isExcludedFromRun(candidate)
+    );
+    if (available.length === 0) break;
+
+    const rankCandidates = (candidates: Track[]): Track[] => {
+      const scored = candidates.map((candidate) => {
+        const delta = Math.abs(candidate.popularity - anchorPop);
+        const dir: Direction = candidate.popularity > anchorPop ? 'UP' : 'DOWN';
+        const recentOrder = getRecentOrder(candidate);
+        const bandDist = deltaDistanceFromBand(delta, tier.minDelta, tier.maxDelta);
+
+        let penalty = bandDist * 18;
+
+        // Gentle early-tier nudge toward the upper half of the band (keeps Warm-Up ~48-50 and Rising ~35)
+        if (roundIndex < 18 && bandDist === 0) {
+          penalty -= Math.min(5, (delta - tier.minDelta) * 0.25);
+        }
+
+        // Avoid repeating recent cross-run tracks (prefer oldest if wrap-around is needed)
+        if (recentOrder !== null) {
+          penalty += 500 + recentOrder * 0.5;
+        }
+
+        // Artist cooldown penalty
+        if (cooledArtists.has(getPrimaryArtistKey(candidate.artist))) {
+          penalty += 120;
+        }
+
+        // Corridor steering in tighter late-game tiers so future rounds have neighbors above & below
+        if (roundIndex >= 25 && (candidate.popularity < 42 || candidate.popularity > 92)) {
+          penalty += 18;
+        }
+
+        // Balance direction runs so players don't get 4+ identical answers in a row
+        if (lastThreeSameDir && dir === lastThreeSameDir) {
+          penalty += 25;
+        }
+
+        // Prefer tracks with audio snippets
+        if (!candidate.preview_url) {
+          penalty += 8;
+        }
+
+        // Light random jitter within equivalent tier candidates for unpredictable variety
+        penalty += rng() * 3.5;
+
+        return { candidate, penalty };
+      });
+
+      scored.sort((a, b) => a.penalty - b.penalty);
+      return scored.map((item) => item.candidate);
+    };
+
+    const ranked = rankCandidates(available);
+    const chosen = ranked[0];
+    if (!chosen) break;
+
+    const direction: Direction = chosen.popularity > anchorPop ? 'UP' : 'DOWN';
+    matchups.push({
+      card_index: roundIndex,
+      track_a: currentAnchor,
+      track_b: chosen,
+      correct_direction: direction,
+    });
+
+    recentDirections.push(direction);
+    if (recentDirections.length > 4) {
+      recentDirections.shift();
+    }
+
+    currentAnchor = chosen;
+    markUsed(chosen);
+  }
+
+  return {
+    matchups,
+    nextAnchor: currentAnchor,
+  };
+}
+
+// Strictly US / English multi-era playlist queries for Chart Run
+// (no Deezer global charts, no Latin/worldwide queries)
+const INFINITE_PLAYLIST_QUERIES = [
+  'billboard hot 100',
+  'top 50 usa',
+  'us top hits',
+  'american greatest hits',
+  '80s us greatest hits',
+  '90s us classics',
+  '2000s billboard hits',
+  '2010s us pop anthems',
+  '2020s us viral hits',
+  'classic rock usa',
+  'american hip hop essentials',
+  'us r&b classics',
+  '90s grunge alternative',
+  'us country hits',
+  'motown classics',
+  'american road trip classics',
+  '80s rock anthems',
+  '90s hip hop classics',
+  '2000s pop punk',
+  'us indie rock hits',
+  '70s classic rock',
+  'us pop legends',
+  '2000s us r&b hits',
+  'us one hit wonders',
+];
+
+function convertRawDeezerToTrack(raw: DeezerTrackRaw): Track | null {
+  const title = (raw.title_short || raw.title || '').trim();
+  const artist = (raw.artist?.name || '').trim();
+  if (!raw.id || !title || !artist || !isCleanStudioTrack(title)) return null;
+  if (
+    !isEnglishTrack({
+      title,
+      artist,
+      albumName: raw.album?.title,
+      isrc: raw.isrc,
+      genre: raw._itunesGenre,
+    })
+  ) {
+    return null;
+  }
+
+  const popularity = typeof raw.rank === 'number' ? calibrateDeezerRank(raw.rank) : 0;
+  if (popularity < 10) return null;
+
+  const albumArtUrl =
+    raw.album?.cover_big || raw.album?.cover_xl || raw.album?.cover_medium || '';
+  if (!albumArtUrl) return null;
+
+  const releaseYear = raw.release_date?.slice(0, 4);
+
+  return {
+    id: `dz_${raw.id}`,
+    spotify_id: `dz_${raw.id}`,
+    title,
+    artist,
+    album_art_url: albumArtUrl,
+    popularity,
+    album_name: raw.album?.title,
+    release_year: releaseYear && /^\d{4}$/.test(releaseYear) ? releaseYear : undefined,
+    duration_ms: raw.duration ? raw.duration * 1000 : undefined,
+    explicit: Boolean(raw.explicit_lyrics),
+    preview_url: raw.preview || null,
+    preview_source: raw.preview ? 'deezer' : null,
+    deezer_id: raw.id,
+    spotify_url: null,
+    isrc: raw.isrc ?? null,
+    popularity_source: 'deezer',
+  };
+}
+
+/**
+ * Fast, rate-limit-safe US / English-only multi-era live track pool harvester for Chart Run.
+ * Pulls randomized English-filtered US decade/genre playlists (200-400+ distinct
+ * English tracks in ~1-2s) without touching Apple iTunes' strict 20 req/min search limit.
+ */
+export async function fetchLiveInfiniteCatalogPool(seed: string): Promise<Track[]> {
+  const rng = createSeededRng(`infinite-pool:${seed}:en`);
+  const chosenQueries = seededShuffle(INFINITE_PLAYLIST_QUERIES, rng).slice(0, 6);
+
+  const playlistSearchResponses = await Promise.all(
+    chosenQueries.map((query) =>
+      fetchJsonWithRetry<DeezerPlaylistSearchResponse>(
+        `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=8`,
+        undefined,
+        6000
+      )
+    )
+  );
+
+  const candidatePlaylists: DeezerPlaylistRaw[] = [];
+  const seenPlaylistIds = new Set<number>();
+  for (const res of playlistSearchResponses) {
+    for (const pl of res?.data ?? []) {
+      if (
+        pl?.id &&
+        (pl.nb_tracks ?? 0) >= 25 &&
+        !seenPlaylistIds.has(pl.id) &&
+        isEnglishPlaylistTitle(pl.title ?? '')
+      ) {
+        seenPlaylistIds.add(pl.id);
+        candidatePlaylists.push(pl);
+      }
+    }
+  }
+
+  const chosenPlaylists = seededShuffle(candidatePlaylists, rng).slice(0, 8);
+  const playlistTrackResponses = await Promise.all(
+    chosenPlaylists.map((pl) =>
+      fetchJsonWithRetry<DeezerListResponse>(
+        `https://api.deezer.com/playlist/${pl.id}/tracks?limit=50`,
+        undefined,
+        6000
+      )
+    )
+  );
+
+  const tracks: Track[] = [];
+  const seenSongKeys = new Set<string>();
+  const seenIds = new Set<string>();
+
+  for (const res of playlistTrackResponses) {
+    for (const raw of res?.data ?? []) {
+      const track = convertRawDeezerToTrack(raw);
+      if (!track) continue;
+      const songKey = getTrackSongKey(track);
+      if (seenIds.has(track.id) || seenSongKeys.has(songKey)) continue;
+      seenIds.add(track.id);
+      seenSongKeys.add(songKey);
+      tracks.push(track);
+    }
+  }
+
+  return tracks;
 }

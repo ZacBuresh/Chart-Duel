@@ -1,10 +1,13 @@
-import { clampCombo, MAX_SCORE } from './scoring';
+import { CHART_RUN_MAX_HEARTS, clampCombo, MAX_SCORE } from './scoring';
 import {
   DEFAULT_CATEGORY,
   DUEL_CATEGORIES,
   parseDuelCategory,
+  type ChartRunBatchSource,
   type Direction,
   type DuelCategory,
+  type Matchup,
+  type Track,
 } from './supabase';
 
 export type DuelOutcome = 'correct' | 'wrong' | 'timeout';
@@ -58,9 +61,48 @@ const LANGUAGE_PREF_KEY = 'chart_duel_language';
 const RETENTION_PROFILE_KEY = 'chart_duel_retention';
 const ANON_USER_ID_KEY = 'chart_duel_anon_id';
 const FIRST_DUEL_HELP_SEEN_KEY = 'chart_duel_first_duel_help_seen';
+const CHART_RUN_STATS_KEY = 'chart_duel_chart_run_stats';
+const CHART_RUN_RECENT_TRACKS_KEY = 'chart_duel_chart_run_recent_tracks';
+const CHART_RUN_ACTIVE_RUN_KEY = 'chart_duel_chart_run_active';
+export const CHART_RUN_RECENT_TRACKS_LIMIT = 180;
 export const DEFAULT_AUDIO_VOLUME = 0.5;
 
 let firstDuelHelpSeenMemory = false;
+let chartRunStatsMemory: ChartRunStats | null = null;
+let chartRunRecentTracksMemory: string[] | null = null;
+let chartRunActiveStateMemory: PersistedChartRunState | null = null;
+
+export interface ChartRunStats {
+  highScore: number;
+  bestStreak: number;
+  totalRuns: number;
+  lastPlayedAt: string | null;
+}
+
+export interface ChartRunRecordResult {
+  stats: ChartRunStats;
+  isNewHighScore: boolean;
+  previousHighScore: number;
+}
+
+export interface PersistedChartRunState {
+  runId: string;
+  currentCardIndex: number;
+  upcomingMatchups: Matchup[];
+  nextAnchor: Track | null;
+  seenRunTrackIds: string[];
+  seenRunArtists: string[];
+  score: number;
+  previousHighScore: number;
+  hearts: number;
+  heartRecoveryProgress: number;
+  heartsRestored: number;
+  currentStreak: number;
+  bestStreak: number;
+  roundsPlayed: number;
+  dataSource: ChartRunBatchSource | 'error';
+  updatedAt: string;
+}
 
 function getBrowserLocalStorage(): Storage | null {
   if (typeof window === 'undefined') return null;
@@ -217,8 +259,10 @@ export function clearAllDailyDuelStates(playDate: string): void {
 
 export function resetDailyPlaysAndOnboarding(): void {
   firstDuelHelpSeenMemory = false;
+  chartRunActiveStateMemory = null;
   removeStorageItem(FIRST_DUEL_HELP_SEEN_KEY);
   removeStorageItem(RETENTION_PROFILE_KEY);
+  removeStorageItem(CHART_RUN_ACTIVE_RUN_KEY);
 
   const storage = getBrowserLocalStorage();
   if (!storage) return;
@@ -482,4 +526,242 @@ export function recordRetentionDuelCompleted(playDate: string): RetentionPlayRes
     profile: updated,
     isFirstCompletionToday: true,
   };
+}
+
+// ============================================================================
+// Chart Run — Infinite Survival Persistence (High Score + Recent Tracks LRU)
+// ============================================================================
+
+const DEFAULT_CHART_RUN_STATS: ChartRunStats = {
+  highScore: 0,
+  bestStreak: 0,
+  totalRuns: 0,
+  lastPlayedAt: null,
+};
+
+export function loadChartRunStats(): ChartRunStats {
+  const parsed = getStorageItem<Partial<ChartRunStats>>(CHART_RUN_STATS_KEY);
+  if (parsed && typeof parsed === 'object') {
+    const stats: ChartRunStats = {
+      highScore:
+        typeof parsed.highScore === 'number' && Number.isInteger(parsed.highScore) && parsed.highScore >= 0
+          ? parsed.highScore
+          : 0,
+      bestStreak:
+        typeof parsed.bestStreak === 'number' && Number.isInteger(parsed.bestStreak) && parsed.bestStreak >= 0
+          ? parsed.bestStreak
+          : 0,
+      totalRuns:
+        typeof parsed.totalRuns === 'number' && Number.isInteger(parsed.totalRuns) && parsed.totalRuns >= 0
+          ? parsed.totalRuns
+          : 0,
+      lastPlayedAt: typeof parsed.lastPlayedAt === 'string' ? parsed.lastPlayedAt : null,
+    };
+    chartRunStatsMemory = stats;
+    return stats;
+  }
+
+  return chartRunStatsMemory ? { ...chartRunStatsMemory } : { ...DEFAULT_CHART_RUN_STATS };
+}
+
+export function recordChartRunResult(
+  score: number,
+  bestStreak: number
+): ChartRunRecordResult {
+  const safeScore = Math.max(0, Math.floor(score));
+  const safeStreak = Math.max(0, Math.floor(bestStreak));
+  const current = loadChartRunStats();
+  const previousHighScore = current.highScore;
+  const isNewHighScore = safeScore > previousHighScore;
+
+  const updated: ChartRunStats = {
+    highScore: Math.max(previousHighScore, safeScore),
+    bestStreak: Math.max(current.bestStreak, safeStreak),
+    totalRuns: current.totalRuns + 1,
+    lastPlayedAt: new Date().toISOString(),
+  };
+
+  chartRunStatsMemory = updated;
+  setStorageItem(CHART_RUN_STATS_KEY, updated);
+
+  return {
+    stats: updated,
+    isNewHighScore,
+    previousHighScore,
+  };
+}
+
+export function updateChartRunLiveHighScore(score: number): ChartRunStats {
+  const safeScore = Math.max(0, Math.floor(score));
+  const current = loadChartRunStats();
+  if (safeScore <= current.highScore) {
+    return current;
+  }
+  const updated: ChartRunStats = {
+    ...current,
+    highScore: safeScore,
+    lastPlayedAt: new Date().toISOString(),
+  };
+  chartRunStatsMemory = updated;
+  setStorageItem(CHART_RUN_STATS_KEY, updated);
+  return updated;
+}
+
+export function loadChartRunRecentTrackIds(): string[] {
+  const parsed = getStorageItem<unknown>(CHART_RUN_RECENT_TRACKS_KEY);
+  if (Array.isArray(parsed)) {
+    const cleaned = parsed
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .slice(-CHART_RUN_RECENT_TRACKS_LIMIT);
+    chartRunRecentTracksMemory = cleaned;
+    return cleaned;
+  }
+
+  return chartRunRecentTracksMemory ? [...chartRunRecentTracksMemory] : [];
+}
+
+export function recordChartRunSeenTracks(trackIds: readonly string[]): string[] {
+  if (trackIds.length === 0) return loadChartRunRecentTrackIds();
+
+  const existing = loadChartRunRecentTrackIds();
+  const next = existing.filter((id) => !trackIds.includes(id));
+  for (const id of trackIds) {
+    const trimmed = id?.trim();
+    if (trimmed && !next.includes(trimmed)) {
+      next.push(trimmed);
+    }
+  }
+
+  const trimmedRing = next.slice(-CHART_RUN_RECENT_TRACKS_LIMIT);
+  chartRunRecentTracksMemory = trimmedRing;
+  setStorageItem(CHART_RUN_RECENT_TRACKS_KEY, trimmedRing);
+  return trimmedRing;
+}
+
+function isValidTrackLike(value: unknown): value is Track {
+  if (!value || typeof value !== 'object') return false;
+  const t = value as Partial<Track>;
+  return (
+    typeof t.id === 'string' &&
+    typeof t.title === 'string' &&
+    typeof t.artist === 'string' &&
+    typeof t.album_art_url === 'string' &&
+    typeof t.popularity === 'number' &&
+    Number.isFinite(t.popularity)
+  );
+}
+
+function isValidMatchupLike(value: unknown): value is Matchup {
+  if (!value || typeof value !== 'object') return false;
+  const m = value as Partial<Matchup>;
+  return (
+    typeof m.card_index === 'number' &&
+    Number.isInteger(m.card_index) &&
+    isValidTrackLike(m.track_a) &&
+    isValidTrackLike(m.track_b) &&
+    (m.correct_direction === 'UP' || m.correct_direction === 'DOWN')
+  );
+}
+
+export function loadActiveChartRunState(): PersistedChartRunState | null {
+  const parsed = getStorageItem<Partial<PersistedChartRunState>>(CHART_RUN_ACTIVE_RUN_KEY);
+  const candidate = parsed && typeof parsed === 'object' ? parsed : chartRunActiveStateMemory;
+  if (!candidate || typeof candidate !== 'object') return null;
+
+  if (
+    typeof candidate.runId !== 'string' ||
+    !candidate.runId.trim() ||
+    typeof candidate.currentCardIndex !== 'number' ||
+    !Number.isInteger(candidate.currentCardIndex) ||
+    candidate.currentCardIndex < 0 ||
+    typeof candidate.hearts !== 'number' ||
+    !Number.isInteger(candidate.hearts) ||
+    candidate.hearts <= 0 ||
+    candidate.hearts > CHART_RUN_MAX_HEARTS ||
+    typeof candidate.score !== 'number' ||
+    !Number.isInteger(candidate.score) ||
+    candidate.score < 0 ||
+    typeof candidate.roundsPlayed !== 'number' ||
+    !Number.isInteger(candidate.roundsPlayed) ||
+    candidate.roundsPlayed <= 0
+  ) {
+    return null;
+  }
+
+  const upcomingMatchups = Array.isArray(candidate.upcomingMatchups)
+    ? candidate.upcomingMatchups.filter(isValidMatchupLike)
+    : [];
+  const nextAnchor = isValidTrackLike(candidate.nextAnchor) ? candidate.nextAnchor : null;
+
+  if (upcomingMatchups.length === 0 && !nextAnchor) {
+    return null;
+  }
+
+  const state: PersistedChartRunState = {
+    runId: candidate.runId,
+    currentCardIndex: candidate.currentCardIndex,
+    upcomingMatchups,
+    nextAnchor,
+    seenRunTrackIds: Array.isArray(candidate.seenRunTrackIds)
+      ? candidate.seenRunTrackIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [],
+    seenRunArtists: Array.isArray(candidate.seenRunArtists)
+      ? candidate.seenRunArtists.filter((a): a is string => typeof a === 'string' && a.length > 0)
+      : [],
+    score: candidate.score,
+    previousHighScore:
+      typeof candidate.previousHighScore === 'number' &&
+      Number.isInteger(candidate.previousHighScore) &&
+      candidate.previousHighScore >= 0
+        ? candidate.previousHighScore
+        : 0,
+    hearts: candidate.hearts,
+    heartRecoveryProgress:
+      typeof candidate.heartRecoveryProgress === 'number' &&
+      Number.isInteger(candidate.heartRecoveryProgress) &&
+      candidate.heartRecoveryProgress >= 0 &&
+      candidate.heartRecoveryProgress < 5
+        ? candidate.heartRecoveryProgress
+        : 0,
+    heartsRestored:
+      typeof candidate.heartsRestored === 'number' &&
+      Number.isInteger(candidate.heartsRestored) &&
+      candidate.heartsRestored >= 0
+        ? candidate.heartsRestored
+        : 0,
+    currentStreak:
+      typeof candidate.currentStreak === 'number' &&
+      Number.isInteger(candidate.currentStreak) &&
+      candidate.currentStreak >= 0
+        ? candidate.currentStreak
+        : 0,
+    bestStreak:
+      typeof candidate.bestStreak === 'number' &&
+      Number.isInteger(candidate.bestStreak) &&
+      candidate.bestStreak >= 0
+        ? candidate.bestStreak
+        : 0,
+    roundsPlayed: candidate.roundsPlayed,
+    dataSource:
+      candidate.dataSource === 'supabase-pool' ||
+      candidate.dataSource === 'live-deezer' ||
+      candidate.dataSource === 'hybrid-pool'
+        ? candidate.dataSource
+        : 'live-deezer',
+    updatedAt:
+      typeof candidate.updatedAt === 'string' ? candidate.updatedAt : new Date().toISOString(),
+  };
+
+  chartRunActiveStateMemory = state;
+  return state;
+}
+
+export function saveActiveChartRunState(state: PersistedChartRunState): void {
+  chartRunActiveStateMemory = state;
+  setStorageItem(CHART_RUN_ACTIVE_RUN_KEY, state);
+}
+
+export function clearActiveChartRunState(): void {
+  chartRunActiveStateMemory = null;
+  removeStorageItem(CHART_RUN_ACTIVE_RUN_KEY);
 }

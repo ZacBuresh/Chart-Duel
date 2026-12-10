@@ -15,6 +15,9 @@ export type FeedbackTopic = 'bug' | 'idea' | 'song' | 'other';
 export type DuelRankGrade = RankGrade;
 export type AppFeatureName =
   | 'daily_duel_start'
+  | 'chart_run_start'
+  | 'chart_run_play_again'
+  | 'chart_run_share'
   | 'category_switch'
   | 'audio_snippet_toggle'
   | 'audio_mute_toggle'
@@ -414,6 +417,62 @@ export function trackDailyDuelCompleted(input: {
       categories_completed_today: input.categoriesCompletedToday,
       play_streak_days: playRetention.profile.playStreakDays,
       user_type: userType,
+    }
+  );
+
+  void Sentry.flush();
+}
+
+export function trackChartRunStarted(input: { isReplay: boolean; resumed?: boolean }): void {
+  if (!isSentryConfigured()) return;
+
+  Sentry.metrics.count('chart_run.started', 1, {
+    attributes: {
+      is_replay: input.isReplay,
+      resumed: Boolean(input.resumed),
+    },
+  });
+
+  trackFeatureUsed(input.isReplay ? 'chart_run_play_again' : 'chart_run_start', {
+    is_replay: input.isReplay,
+    resumed: Boolean(input.resumed),
+  });
+}
+
+export function trackChartRunCompleted(input: {
+  score: number;
+  roundsPlayed: number;
+  bestStreak: number;
+  heartsRestored: number;
+  isNewHighScore: boolean;
+  dataSource: string;
+}): void {
+  if (!isSentryConfigured()) return;
+
+  Sentry.metrics.count('chart_run.completed', 1, {
+    attributes: {
+      is_new_high_score: input.isNewHighScore,
+      data_source: input.dataSource,
+    },
+  });
+
+  Sentry.metrics.distribution('chart_run.score', input.score, {
+    attributes: {
+      is_new_high_score: input.isNewHighScore,
+    },
+  });
+
+  Sentry.metrics.distribution('chart_run.rounds_played', input.roundsPlayed);
+
+  Sentry.logger.info(
+    Sentry.logger.fmt`Completed Chart Run with score ${input.score} (${input.roundsPlayed} rounds)`,
+    {
+      score: input.score,
+      rounds_played: input.roundsPlayed,
+      best_streak: input.bestStreak,
+      hearts_restored: input.heartsRestored,
+      is_new_high_score: input.isNewHighScore,
+      data_source: input.dataSource,
     }
   );
 

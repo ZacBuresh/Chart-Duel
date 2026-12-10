@@ -121,3 +121,118 @@ export function getRankGrade(
   if (score >= RANK_THRESHOLDS.D) return 'D';
   return 'F';
 }
+
+// ============================================================================
+// Chart Run — Infinite Survival (Start 3 Hearts, Max 5 w/ Surprise Gold Hearts)
+// ============================================================================
+
+export const CHART_RUN_STARTING_HEARTS = 3;
+export const CHART_RUN_MAX_HEARTS = 5;
+export const CHART_RUN_CORRECT_TO_HEAL = 5;
+
+export interface ChartRunGuessInput {
+  isCorrect: boolean;
+  hearts: number;
+  heartRecoveryProgress: number;
+  score: number;
+  currentStreak: number;
+  bestStreak: number;
+  heartsRestored: number;
+}
+
+export interface ChartRunGuessResult {
+  nextHearts: number;
+  nextHeartRecoveryProgress: number;
+  nextScore: number;
+  nextStreak: number;
+  nextBestStreak: number;
+  nextHeartsRestored: number;
+  heartLost: boolean;
+  heartRestored: boolean;
+  goldenHeartEarned: boolean;
+  goldenHeartLost: boolean;
+  isGameOver: boolean;
+}
+
+export function applyChartRunGuess(input: ChartRunGuessInput): ChartRunGuessResult {
+  const clampedHearts = Math.max(0, Math.min(CHART_RUN_MAX_HEARTS, Math.floor(input.hearts)));
+  const clampedProgress = Math.max(
+    0,
+    Math.min(CHART_RUN_CORRECT_TO_HEAL - 1, Math.floor(input.heartRecoveryProgress))
+  );
+
+  if (!input.isCorrect) {
+    const nextHearts = Math.max(0, clampedHearts - 1);
+    const goldenHeartLost = clampedHearts > CHART_RUN_STARTING_HEARTS;
+    // Preserve heartRecoveryProgress when dropping into or within base hearts (<3),
+    // and reset when popping a bonus golden heart (>3) so regaining a gold heart takes 5 clean calls.
+    const nextProgress =
+      nextHearts <= 0 ? 0 : clampedHearts > CHART_RUN_STARTING_HEARTS ? 0 : clampedProgress;
+
+    return {
+      nextHearts,
+      nextHeartRecoveryProgress: nextProgress,
+      nextScore: input.score,
+      nextStreak: 0,
+      nextBestStreak: input.bestStreak,
+      nextHeartsRestored: input.heartsRestored,
+      heartLost: true,
+      heartRestored: false,
+      goldenHeartEarned: false,
+      goldenHeartLost,
+      isGameOver: nextHearts <= 0,
+    };
+  }
+
+  const nextScore = input.score + 1;
+  const nextStreak = input.currentStreak + 1;
+  const nextBestStreak = Math.max(input.bestStreak, nextStreak);
+
+  if (clampedHearts < CHART_RUN_MAX_HEARTS) {
+    const incremented = clampedProgress + 1;
+    if (incremented >= CHART_RUN_CORRECT_TO_HEAL) {
+      const nextHearts = Math.min(CHART_RUN_MAX_HEARTS, clampedHearts + 1);
+      return {
+        nextHearts,
+        nextHeartRecoveryProgress: 0,
+        nextScore,
+        nextStreak,
+        nextBestStreak,
+        nextHeartsRestored: input.heartsRestored + 1,
+        heartLost: false,
+        heartRestored: true,
+        goldenHeartEarned: nextHearts > CHART_RUN_STARTING_HEARTS,
+        goldenHeartLost: false,
+        isGameOver: false,
+      };
+    }
+
+    return {
+      nextHearts: clampedHearts,
+      nextHeartRecoveryProgress: incremented,
+      nextScore,
+      nextStreak,
+      nextBestStreak,
+      nextHeartsRestored: input.heartsRestored,
+      heartLost: false,
+      heartRestored: false,
+      goldenHeartEarned: false,
+      goldenHeartLost: false,
+      isGameOver: false,
+    };
+  }
+
+  return {
+    nextHearts: clampedHearts,
+    nextHeartRecoveryProgress: 0,
+    nextScore,
+    nextStreak,
+    nextBestStreak,
+    nextHeartsRestored: input.heartsRestored,
+    heartLost: false,
+    heartRestored: false,
+    goldenHeartEarned: false,
+    goldenHeartLost: false,
+    isGameOver: false,
+  };
+}

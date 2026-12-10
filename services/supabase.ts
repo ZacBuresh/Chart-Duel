@@ -1,14 +1,20 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import * as Sentry from '@sentry/react-native';
 
+import { hasNonEnglishTrack } from './englishFilter';
 import {
   DEFAULT_CATEGORY,
   getLocalIsoDate,
   hasAdjacentEqualPopularity,
   normalizeSupabaseUrl,
   parseDuelCategory,
+  type ChartRunBatchRequest,
+  type ChartRunBatchResponse,
+  type ChartRunBatchSource,
   type DailyClash,
   type DuelCategory,
+  type Matchup,
+  type Track,
 } from './types';
 
 export {
@@ -19,6 +25,11 @@ export {
   normalizeSupabaseUrl,
   parseDuelCategory,
   type CategoryMeta,
+  type ChartRunBatchRequest,
+  type ChartRunBatchResponse,
+  type ChartRunBatchSource,
+  type ChartRunDifficultyTier,
+  type ChartRunDifficultyTierId,
   type DailyClash,
   type Direction,
   type DuelCategory,
@@ -111,6 +122,11 @@ export async function fetchDailyClash(
               ) {
                 if (hasAdjacentEqualPopularity(exactRow.matchups)) {
                   supabaseFallbackReason = 'adjacent_equal_popularity';
+                  dbSpan.setAttribute('cache.hit', false);
+                  return null;
+                }
+                if (hasNonEnglishTrack(exactRow.matchups)) {
+                  supabaseFallbackReason = 'non_english_track';
                   dbSpan.setAttribute('cache.hit', false);
                   return null;
                 }
@@ -253,6 +269,106 @@ export async function fetchDailyClash(
         return {
           clash: null,
           source: 'error',
+          errorCode: 'network',
+          error: errorMessage,
+        };
+      }
+    }
+  );
+}
+
+export interface ChartRunBatchFetchResult {
+  matchups: Matchup[];
+  nextAnchor: Track | null;
+  source: ChartRunBatchSource | 'error';
+  poolSize: number;
+  error?: string;
+  errorCode?: DailyClashErrorCode;
+  errorStatus?: number;
+}
+
+/**
+ * Fetches the next rolling batch of difficulty-scaled matchups for
+ * Chart Run — Infinite Survival from `/api/chart-run`.
+ */
+export async function fetchChartRunBatch(
+  request: ChartRunBatchRequest
+): Promise<ChartRunBatchFetchResult> {
+  return Sentry.startSpan(
+    {
+      name: 'chart_run.fetch_batch',
+      op: 'duel.load',
+      attributes: {
+        'chart_run.start_round': request.startRound,
+        'chart_run.batch_size': request.batchSize ?? 15,
+      },
+    },
+    async (span) => {
+      try {
+        const response = await fetch('/api/chart-run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+        });
+        const payload = (await response.json().catch(() => null)) as
+          | (Partial<ChartRunBatchResponse> & { error?: string })
+          | null;
+
+        if (
+          response.ok &&
+          payload &&
+          Array.isArray(payload.matchups) &&
+          payload.matchups.length > 0
+        ) {
+          const source: ChartRunBatchSource = payload.source ?? 'live-deezer';
+          span.setAttributes({
+            'chart_run.source': source,
+            'chart_run.matchup_count': payload.matchups.length,
+            'chart_run.pool_size': payload.poolSize ?? 0,
+            'http.response.status_code': response.status,
+          });
+          return {
+            matchups: payload.matchups,
+            nextAnchor:
+              payload.nextAnchor ??
+              payload.matchups[payload.matchups.length - 1]?.track_b ??
+              null,
+            source,
+            poolSize: payload.poolSize ?? 0,
+          };
+        }
+
+        const errorCode: DailyClashErrorCode = response.ok ? 'empty' : 'http';
+        const errorMessage =
+          payload?.error ?? `Could not load Chart Run tracks (HTTP ${response.status}).`;
+        span.setAttributes({
+          'chart_run.source': 'error',
+          'chart_run.error_code': errorCode,
+          'http.response.status_code': response.status,
+        });
+        return {
+          matchups: [],
+          nextAnchor: null,
+          source: 'error',
+          poolSize: 0,
+          errorCode,
+          errorStatus: response.ok ? undefined : response.status,
+          error: errorMessage,
+        };
+      } catch (err) {
+        const errorMessage =
+          err instanceof Error
+            ? err.message
+            : 'Network error while fetching Chart Run tracks.';
+        span.setAttributes({
+          'chart_run.source': 'error',
+          'chart_run.error_code': 'network',
+        });
+        return {
+          matchups: [],
+          nextAnchor: null,
+          source: 'error',
+          poolSize: 0,
           errorCode: 'network',
           error: errorMessage,
         };
