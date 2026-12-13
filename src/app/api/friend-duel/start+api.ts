@@ -3,6 +3,7 @@ import {
   fetchSanitizedRoomSnapshot,
   getAdminSupabase,
   normalizeRoomCode,
+  sanitizeClientId,
 } from '../../../../services/friendDuelServer';
 import { captureServerException, logServerEvent } from '../../../../services/serverMonitoring';
 import { MIN_FRIEND_DUEL_PLAYERS } from '../../../../services/types';
@@ -21,12 +22,14 @@ export async function POST(request: Request): Promise<Response> {
     const body = (await request.json().catch(() => null)) as {
       code?: unknown;
       hostSecret?: unknown;
+      clientId?: unknown;
     } | null;
 
     const code = normalizeRoomCode(body?.code);
     const hostSecret = typeof body?.hostSecret === 'string' ? body.hostSecret.trim() : '';
+    const clientId = sanitizeClientId(body?.clientId);
 
-    if (!code || !hostSecret) {
+    if (!code || (!hostSecret && !clientId)) {
       return Response.json(
         { error: 'Missing room code or host authorization.', errorCode: 'unauthorized' },
         { status: 400 }
@@ -35,7 +38,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const { data: roomRow, error: roomError } = await supabase
       .from('friend_duel_rooms')
-      .select('id, code, status, host_secret, round_number, used_track_ids, expires_at')
+      .select('id, code, status, host_client_id, host_secret, round_number, used_track_ids, expires_at')
       .eq('code', code)
       .maybeSingle();
 
@@ -47,7 +50,11 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    if (roomRow.host_secret !== hostSecret) {
+    const isAuthorizedHost = Boolean(
+      (hostSecret && hostSecret === roomRow.host_secret) ||
+        (clientId && clientId === roomRow.host_client_id)
+    );
+    if (!isAuthorizedHost) {
       return Response.json(
         { error: 'Only the party host can start the duel.', errorCode: 'forbidden' },
         { status: 403 }
@@ -100,6 +107,7 @@ export async function POST(request: Request): Promise<Response> {
         used_track_ids: nextUsedTrackIds,
         started_at: nowIso,
         finished_at: null,
+        host_last_seen_at: nowIso,
       })
       .eq('id', roomRow.id);
 

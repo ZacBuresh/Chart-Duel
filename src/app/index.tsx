@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Play,
   QrCode,
+  Swords,
   Trophy,
   Users,
 } from 'lucide-react-native';
@@ -269,7 +270,7 @@ function FriendDuelModeCard({
             <View
               style={{ height: iconBoxSize, width: iconBoxSize }}
               className="shrink-0 items-center justify-center rounded-2xl border border-cyan-400/35 bg-cyan-500/15">
-              <QrCode size={iconSize} color="#67E8F9" />
+              <Swords size={iconSize} color="#67E8F9" />
             </View>
           </View>
         </View>
@@ -284,7 +285,7 @@ function FriendDuelModeCard({
                 paddingHorizontal: scalePx(18, desktopScale, 14, 22),
               }}
               className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border-b-4 border-cyan-700 bg-cyan-400 shadow-lg active:scale-[0.99] hover:bg-cyan-300">
-              <QrCode size={scalePx(17, desktopScale, 15, 20)} color="#042F2E" />
+              <Play size={scalePx(17, desktopScale, 15, 20)} color="#042F2E" fill="#042F2E" />
               <Text
                 style={{ fontSize: scalePx(16, desktopScale, 14, 18) }}
                 className="font-black tracking-wide text-[#042F2E]"
@@ -339,7 +340,7 @@ function FriendDuelModeCard({
         </View>
 
         <View className="h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/35 bg-cyan-500/15">
-          <QrCode size={19} color="#67E8F9" />
+          <Swords size={19} color="#67E8F9" />
         </View>
       </View>
 
@@ -349,7 +350,7 @@ function FriendDuelModeCard({
             accessibilityRole="button"
             accessibilityLabel={hostCtaLabel}
             className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border-b-4 border-cyan-700 bg-cyan-400 py-3.5 shadow-md active:scale-[0.98] hover:bg-cyan-300">
-            <QrCode size={17} color="#042F2E" />
+            <Play size={17} color="#042F2E" fill="#042F2E" />
             <Text className="text-base font-black tracking-wide text-[#042F2E]">
               {hostCtaLabel}
             </Text>
@@ -821,16 +822,6 @@ export default function HomeScreen() {
 
             {/* Desktop Footer */}
             <View className="flex-row flex-wrap items-center justify-center gap-2">
-              <Text
-                style={{ fontSize: scalePx(13, scale, 12, 15) }}
-                className="text-center font-medium text-slate-500">
-                {t.home.footerRules}
-              </Text>
-              <Text
-                style={{ fontSize: scalePx(13, scale, 12, 15) }}
-                className="text-slate-600">
-                •
-              </Text>
               <Link href="/privacy" asChild>
                 <Pressable
                   accessibilityRole="link"
@@ -1085,7 +1076,6 @@ export default function HomeScreen() {
             </Pressable>
 
             <View className="items-center gap-1.5">
-              <Text className="text-center text-xs text-slate-500">{t.home.footerRules}</Text>
               <Link href="/privacy" asChild>
                 <Pressable
                   accessibilityRole="link"

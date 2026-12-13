@@ -52,3 +52,7 @@ example
 # Supabase CLI temp metadata
 supabase/.temp/
 
+# Ephemeral 7-day marketing campaign guide (keep locally, never commit)
+marketing/CAMPAIGN_GUIDE.md
+
+

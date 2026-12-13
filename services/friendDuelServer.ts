@@ -514,8 +514,8 @@ export async function fetchSanitizedRoomSnapshot(
 ): Promise<FriendDuelRoomSnapshot | null> {
   const includeMatchups = options?.includeMatchups ?? true;
   const selectColumns = includeMatchups
-    ? 'id, code, status, max_players, round_number, started_at, finished_at, expires_at, matchups'
-    : 'id, code, status, max_players, round_number, started_at, finished_at, expires_at';
+    ? 'id, code, status, max_players, round_number, started_at, finished_at, expires_at, host_last_seen_at, matchups'
+    : 'id, code, status, max_players, round_number, started_at, finished_at, expires_at, host_last_seen_at';
 
   const { data: roomRow, error: roomError } = await supabase
     .from('friend_duel_rooms')
@@ -534,6 +534,7 @@ export async function fetchSanitizedRoomSnapshot(
     started_at?: string | null;
     finished_at?: string | null;
     expires_at: string;
+    host_last_seen_at?: string | null;
     matchups?: unknown;
   };
 
@@ -557,6 +558,7 @@ export async function fetchSanitizedRoomSnapshot(
     started_at: typedRoom.started_at ?? null,
     finished_at: typedRoom.finished_at ?? null,
     expires_at: typedRoom.expires_at,
+    host_last_seen_at: typedRoom.host_last_seen_at ?? null,
     matchups:
       includeMatchups && Array.isArray(typedRoom.matchups)
         ? (typedRoom.matchups as Matchup[])

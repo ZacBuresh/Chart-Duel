@@ -181,6 +181,7 @@ export const FRIEND_DUEL_SONG_COUNT = 26;
 export const FRIEND_DUEL_MATCHUP_COUNT = 25;
 export const FRIEND_DUEL_CODE_LENGTH = 6;
 export const FRIEND_DUEL_COUNTDOWN_MS = 3000;
+export const FRIEND_DUEL_HOST_DISCONNECT_MS = 30_000;
 
 export type FriendDuelBotDifficulty = 'easy' | 'medium' | 'hard';
 export const DEFAULT_BOT_DIFFICULTY: FriendDuelBotDifficulty = 'medium';
@@ -243,6 +244,7 @@ export interface FriendDuelRoom {
   started_at: string | null;
   finished_at: string | null;
   expires_at: string;
+  host_last_seen_at?: string | null;
   matchups: Matchup[] | null;
 }
 

@@ -6,6 +6,7 @@ import {
   Crown,
   Home,
   Medal,
+  QrCode,
   RotateCcw,
   Share2,
   Skull,
@@ -27,12 +28,15 @@ interface FriendDuelResultsProps {
   rankedPlayers: FriendDuelRankedPlayer[];
   me: FriendDuelPlayer | null;
   isHost: boolean;
+  isHostDisconnected: boolean;
   allPlayersFinished: boolean;
   finishedCount: number;
   isBusy: boolean;
   isSubmittingFinish: boolean;
   errorMessage: string | null;
   onPlayNewGame: () => void;
+  onReturnToLobby: () => void;
+  onClaimHost: () => void;
   onFinalizeNow: () => void;
   onLeaveToHome: () => void;
 }
@@ -75,12 +79,15 @@ export function FriendDuelResults({
   rankedPlayers,
   me,
   isHost,
+  isHostDisconnected,
   allPlayersFinished,
   finishedCount,
   isBusy,
   isSubmittingFinish,
   errorMessage,
   onPlayNewGame,
+  onReturnToLobby,
+  onClaimHost,
   onFinalizeNow,
   onLeaveToHome,
 }: FriendDuelResultsProps) {
@@ -100,7 +107,8 @@ export function FriendDuelResults({
   const pointsBehindLeader =
     myRanked && leader ? Math.max(0, leader.score - myRanked.score) : 0;
 
-  const canPlayNewGame = isHost && totalPlayers >= MIN_FRIEND_DUEL_PLAYERS && !isBusy;
+  const canPlayNewGame = isHost && isFinal && totalPlayers >= MIN_FRIEND_DUEL_PLAYERS && !isBusy;
+  const canReturnToLobby = isHost && isFinal && !isBusy;
 
   const handleShare = async () => {
     const lines = rankedPlayers.map((p) => {
@@ -372,28 +380,97 @@ export function FriendDuelResults({
       {/* Action Buttons */}
       <View className="gap-2.5">
         {isHost ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.friendDuel.playNewGameCta}
-            disabled={!canPlayNewGame}
-            onPress={onPlayNewGame}
-            className={`w-full flex-row items-center justify-center gap-2.5 rounded-2xl py-4 shadow-lg active:scale-[0.98] ${
-              canPlayNewGame
-                ? 'border-b-4 border-emerald-700 bg-[#22C55E] hover:bg-[#16A34A]'
-                : 'border border-slate-700 bg-slate-800/80 opacity-60'
-            }`}>
-            {isBusy ? (
-              <ActivityIndicator size="small" color="#052E16" />
-            ) : (
-              <RotateCcw size={18} color={canPlayNewGame ? '#052E16' : '#94A3B8'} />
-            )}
-            <Text
-              className={`text-base font-black tracking-wide ${
-                canPlayNewGame ? 'text-[#052E16]' : 'text-slate-400'
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.friendDuel.playNewGameCta}
+              disabled={!canPlayNewGame}
+              onPress={onPlayNewGame}
+              className={`w-full flex-row items-center justify-center gap-2.5 rounded-2xl py-4 shadow-lg active:scale-[0.98] ${
+                canPlayNewGame
+                  ? 'border-b-4 border-emerald-700 bg-[#22C55E] hover:bg-[#16A34A]'
+                  : 'border border-slate-700 bg-slate-800/80 opacity-60'
               }`}>
-              {isBusy ? t.friendDuel.startingNewGameLabel : t.friendDuel.playNewGameCta}
+              {isBusy ? (
+                <ActivityIndicator size="small" color="#052E16" />
+              ) : (
+                <RotateCcw size={18} color={canPlayNewGame ? '#052E16' : '#94A3B8'} />
+              )}
+              <Text
+                className={`text-base font-black tracking-wide ${
+                  canPlayNewGame ? 'text-[#052E16]' : 'text-slate-400'
+                }`}>
+                {isBusy ? t.friendDuel.startingNewGameLabel : t.friendDuel.playNewGameCta}
+              </Text>
+            </Pressable>
+
+            {!isFinal && (
+              <Text className="text-center text-xs font-semibold text-slate-400">
+                {t.friendDuel.waitUntilRoundFinishedHint}
+              </Text>
+            )}
+
+            {isFinal && totalPlayers < MIN_FRIEND_DUEL_PLAYERS && (
+              <Text className="text-center text-xs font-semibold text-amber-200/90">
+                {t.friendDuel.requiresTwoPlayersResults(MIN_FRIEND_DUEL_PLAYERS)}
+              </Text>
+            )}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.friendDuel.backToLobbyCta}
+              disabled={!canReturnToLobby}
+              onPress={onReturnToLobby}
+              className={`w-full flex-row items-center justify-center gap-2 rounded-2xl border py-3.5 active:scale-[0.98] ${
+                !canReturnToLobby
+                  ? 'border-slate-700 bg-slate-800/80 opacity-60'
+                  : totalPlayers < MIN_FRIEND_DUEL_PLAYERS
+                    ? 'border-b-4 border-cyan-700 bg-cyan-400 hover:bg-cyan-300'
+                    : 'border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25'
+              }`}>
+              <QrCode
+                size={17}
+                color={
+                  !canReturnToLobby
+                    ? '#94A3B8'
+                    : totalPlayers < MIN_FRIEND_DUEL_PLAYERS
+                      ? '#042F2E'
+                      : '#67E8F9'
+                }
+              />
+              <Text
+                className={`text-sm font-black tracking-wide ${
+                  !canReturnToLobby
+                    ? 'text-slate-400'
+                    : totalPlayers < MIN_FRIEND_DUEL_PLAYERS
+                      ? 'text-[#042F2E]'
+                      : 'text-cyan-200'
+                }`}>
+                {t.friendDuel.backToLobbyCta}
+              </Text>
+            </Pressable>
+          </>
+        ) : isHostDisconnected ? (
+          <View className="items-center gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-4">
+            <Text className="text-center text-xs font-bold text-amber-200">
+              {t.friendDuel.hostDisconnectedNotice(hostPlayer?.display_name ?? t.friendDuel.hostBadge)}
             </Text>
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.friendDuel.claimHostCta}
+              disabled={isBusy}
+              onPress={onClaimHost}
+              className="flex-row items-center justify-center gap-2 rounded-xl border-b-4 border-amber-600 bg-amber-400 px-5 py-2.5 active:scale-[0.98] hover:bg-amber-300">
+              <Crown size={15} color="#451A03" />
+              <Text className="text-sm font-black text-[#451A03]">{t.friendDuel.claimHostCta}</Text>
+            </Pressable>
+          </View>
+        ) : totalPlayers < MIN_FRIEND_DUEL_PLAYERS ? (
+          <View className="items-center rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3.5">
+            <Text className="text-center text-xs font-bold text-amber-200">
+              {t.friendDuel.requiresTwoPlayersResults(MIN_FRIEND_DUEL_PLAYERS)}
+            </Text>
+          </View>
         ) : (
           <View className="items-center rounded-2xl border border-[#1E293B] bg-[#111827] px-4 py-3.5">
             <Text className="text-center text-xs font-bold text-slate-300">

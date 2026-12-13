@@ -6,6 +6,7 @@ import {
   Copy,
   Crown,
   Edit3,
+  Link2,
   Play,
   QrCode,
   SlidersHorizontal,
@@ -17,7 +18,7 @@ import {
 import { useI18n } from '@/i18n';
 import { scalePx } from '../../../hooks/useViewport';
 import { copyTextToClipboard } from '../../../services/clipboard';
-import { buildPartyInviteUrl, formatRoomCodeDisplay } from '../../../services/friendDuel';
+import { buildPartyInviteUrl } from '../../../services/friendDuel';
 import {
   DEFAULT_BOT_DIFFICULTY,
   FRIEND_DUEL_BOT_DIFFICULTIES,
@@ -60,12 +61,14 @@ interface FriendDuelLobbyProps {
   players: FriendDuelPlayer[];
   me: FriendDuelPlayer | null;
   isHost: boolean;
+  isHostDisconnected: boolean;
   canStartDuel: boolean;
   isBusy: boolean;
   errorMessage: string | null;
   isDesktop: boolean;
   scale: number;
   onStartDuel: () => void;
+  onClaimHost: () => void;
   onKickPlayer: (playerId: string) => void;
   onUpdateNickname: (displayName: string) => Promise<boolean>;
   onAddBot: () => void;
@@ -77,12 +80,14 @@ export function FriendDuelLobby({
   players,
   me,
   isHost,
+  isHostDisconnected,
   canStartDuel,
   isBusy,
   errorMessage,
   isDesktop,
   scale,
   onStartDuel,
+  onClaimHost,
   onKickPlayer,
   onUpdateNickname,
   onAddBot,
@@ -90,6 +95,8 @@ export function FriendDuelLobby({
 }: FriendDuelLobbyProps) {
   const { t } = useI18n();
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [manualCopyUrl, setManualCopyUrl] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(me?.display_name ?? '');
   const [savingName, setSavingName] = useState(false);
@@ -97,7 +104,6 @@ export function FriendDuelLobby({
   const [savingBotId, setSavingBotId] = useState<string | null>(null);
 
   const inviteUrl = buildPartyInviteUrl(room.code);
-  const formattedCode = formatRoomCodeDisplay(room.code);
   const hostPlayer = players.find((p) => p.is_host) ?? players[0] ?? null;
   const playersNeeded = Math.max(0, MIN_FRIEND_DUEL_PLAYERS - players.length);
   const botCount = players.filter((p) => isFriendDuelBot(p)).length;
@@ -117,8 +123,20 @@ export function FriendDuelLobby({
   const handleCopyInvite = async () => {
     const ok = await copyTextToClipboard(inviteUrl);
     if (ok) {
+      setManualCopyUrl(null);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2200);
+    } else {
+      setCopiedLink(false);
+      setManualCopyUrl(inviteUrl);
+    }
+  };
+
+  const handleCopyCode = async () => {
+    const ok = await copyTextToClipboard(room.code);
+    if (ok) {
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
     }
   };
 
@@ -164,13 +182,36 @@ export function FriendDuelLobby({
 
       <View className="items-center gap-3 py-1">
         <PartyQrCode value={inviteUrl} size={qrSize} />
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t.friendDuel.copyInviteA11y}
+          onPress={handleCopyInvite}
+          className={`flex-row items-center justify-center gap-2 rounded-xl border px-5 py-2.5 active:scale-[0.98] ${
+            copiedLink
+              ? 'border-emerald-400/50 bg-emerald-500/20'
+              : 'border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25'
+          }`}>
+          {copiedLink ? (
+            <Check size={15} color="#4ADE80" />
+          ) : (
+            <Link2 size={15} color="#67E8F9" />
+          )}
+          <Text
+            className={`text-xs font-extrabold ${
+              copiedLink ? 'text-emerald-200' : 'text-cyan-200'
+            }`}>
+            {copiedLink ? t.friendDuel.linkCopied : t.friendDuel.copyInviteLink}
+          </Text>
+        </Pressable>
+
         <Text className="text-center text-xs leading-5 text-slate-400">
           {t.friendDuel.scanInstructions}
         </Text>
       </View>
 
       <View className="w-full gap-2.5">
-        <View className="flex-row items-center justify-between rounded-2xl border border-[#1E293B] bg-[#090D16] px-4 py-3">
+        <View className="flex-row items-center justify-between gap-2 rounded-2xl border border-[#1E293B] bg-[#090D16] px-4 py-3">
           <View>
             <Text className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500">
               {t.friendDuel.roomCodeLabel}
@@ -178,33 +219,56 @@ export function FriendDuelLobby({
             <Text
               selectable
               style={{ fontVariant: ['tabular-nums'] }}
-              className="mt-0.5 text-2xl font-black tracking-[0.2em] text-white">
-              {formattedCode}
+              className="mt-0.5 text-2xl font-black tracking-[0.22em] text-white">
+              {room.code}
             </Text>
           </View>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t.friendDuel.copyInviteA11y}
-            onPress={handleCopyInvite}
+            accessibilityLabel={t.friendDuel.copyCodeA11y}
+            onPress={handleCopyCode}
             className={`flex-row items-center gap-1.5 rounded-xl border px-3.5 py-2.5 active:scale-[0.98] ${
-              copiedLink
+              copiedCode
                 ? 'border-emerald-400/50 bg-emerald-500/20'
-                : 'border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25'
+                : 'border-[#1E293B] bg-[#111827] hover:border-slate-500'
             }`}>
-            {copiedLink ? (
+            {copiedCode ? (
               <Check size={15} color="#4ADE80" />
             ) : (
-              <Copy size={15} color="#67E8F9" />
+              <Copy size={15} color="#CBD5E1" />
             )}
             <Text
               className={`text-xs font-extrabold ${
-                copiedLink ? 'text-emerald-200' : 'text-cyan-200'
+                copiedCode ? 'text-emerald-200' : 'text-slate-200'
               }`}>
-              {copiedLink ? t.friendDuel.linkCopied : t.friendDuel.copyInviteLink}
+              {copiedCode ? t.friendDuel.linkCopied : t.friendDuel.copyCodeLabel}
             </Text>
           </Pressable>
         </View>
+
+        {manualCopyUrl && (
+          <View className="gap-1.5 rounded-2xl border border-cyan-400/35 bg-[#090D16] px-3.5 py-2.5">
+            <View className="flex-row items-center justify-between">
+              <Text className="text-[11px] font-bold text-cyan-200">
+                {t.results.manualCopyHint}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.results.manualCopyDismissA11y}
+                onPress={() => setManualCopyUrl(null)}
+                className="p-0.5">
+                <X size={14} color="#94A3B8" />
+              </Pressable>
+            </View>
+            <TextInput
+              value={manualCopyUrl}
+              editable={false}
+              selectTextOnFocus
+              className="rounded-xl border border-[#1E293B] bg-[#111827] px-3 py-2 text-xs font-semibold text-slate-200"
+            />
+          </View>
+        )}
       </View>
     </View>
   );
@@ -463,6 +527,21 @@ export function FriendDuelLobby({
                 : t.friendDuel.needTwoPlayersHint(MIN_FRIEND_DUEL_PLAYERS)}
             </Text>
           </>
+        ) : isHostDisconnected ? (
+          <View className="items-center gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 px-4 py-4">
+            <Text className="text-center text-sm font-extrabold text-amber-200">
+              {t.friendDuel.hostDisconnectedNotice(hostPlayer?.display_name ?? t.friendDuel.hostBadge)}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.friendDuel.claimHostCta}
+              disabled={isBusy}
+              onPress={onClaimHost}
+              className="flex-row items-center justify-center gap-2 rounded-xl border-b-4 border-amber-600 bg-amber-400 px-5 py-2.5 active:scale-[0.98] hover:bg-amber-300">
+              <Crown size={15} color="#451A03" />
+              <Text className="text-sm font-black text-[#451A03]">{t.friendDuel.claimHostCta}</Text>
+            </Pressable>
+          </View>
         ) : (
           <View className="items-center gap-2 rounded-2xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-4">
             <ActivityIndicator size="small" color="#67E8F9" />

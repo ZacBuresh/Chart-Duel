@@ -105,7 +105,6 @@ export interface TranslationDictionary {
     feedbackBannerTitle: string;
     feedbackBannerSubtitle: string;
     feedbackBannerAction: string;
-    footerRules: string;
     privacyLinkLabel: string;
     privacyLinkA11y: string;
   };
@@ -367,7 +366,6 @@ export interface TranslationDictionary {
     screenTitle: string;
     screenSubtitle: (maxPlayers: number, matchups: number) => string;
     defaultHostName: string;
-    leaveButton: string;
     leavePartyA11y: string;
     creatingPartyTitle: string;
     loadingPartyTitle: string;
@@ -375,18 +373,21 @@ export interface TranslationDictionary {
     joinHostPartyTitle: (hostName: string) => string;
     joinOrHostTitle: string;
     previewLobbySubtitle: (current: number, max: number) => string;
+    previewAlreadyStarted: string;
+    previewRoundFinished: string;
+    previewRoomFull: string;
     joinCodeSubtitle: string;
     kickedNotice: string;
     roomCodeLabel: string;
     yourNicknameLabel: string;
     nicknamePlaceholder: string;
     joinLobbyCta: string;
-    orDivider: string;
-    hostNewPartyCta: string;
     scanToJoinBadge: string;
     matchupsRuleBadge: (count: number) => string;
     scanInstructions: string;
     copyInviteLink: string;
+    copyCodeLabel: string;
+    copyCodeA11y: string;
     linkCopied: string;
     copyInviteA11y: string;
     lobbyMembersTitle: string;
@@ -440,6 +441,11 @@ export interface TranslationDictionary {
     finalizeNowCta: string;
     playNewGameCta: string;
     startingNewGameLabel: string;
+    backToLobbyCta: string;
+    waitUntilRoundFinishedHint: string;
+    hostDisconnectedNotice: (hostName: string) => string;
+    claimHostCta: string;
+    requiresTwoPlayersResults: (minPlayers: number) => string;
     waitingForHostNewGame: (hostName: string) => string;
     shareStandingsCta: string;
     standingsCopied: string;
@@ -514,7 +520,6 @@ const en: TranslationDictionary = {
     feedbackBannerTitle: 'Send Feedback or Report a Bug',
     feedbackBannerSubtitle: 'Share ideas, song issues, or bugs directly with the creator',
     feedbackBannerAction: 'Write',
-    footerRules: '4 daily categories • 10.0s timer per card • 1 run per category/day',
     privacyLinkLabel: 'About & Privacy',
     privacyLinkA11y: 'Read About Chart Duel and Privacy Policy',
   },
@@ -838,7 +843,6 @@ const en: TranslationDictionary = {
     screenTitle: 'Friend Duel',
     screenSubtitle: (maxPlayers, matchups) => `Up to ${maxPlayers} players • ${matchups} matchups`,
     defaultHostName: 'Host',
-    leaveButton: 'Leave',
     leavePartyA11y: 'Leave party and return home',
     creatingPartyTitle: 'Creating Party Lobby...',
     loadingPartyTitle: 'Loading Party Lobby...',
@@ -846,18 +850,21 @@ const en: TranslationDictionary = {
     joinHostPartyTitle: (hostName) => `Join ${hostName}'s Party`,
     joinOrHostTitle: 'Join a Friend Duel',
     previewLobbySubtitle: (current, max) => `${current}/${max} players in lobby • Enter your nickname to join`,
+    previewAlreadyStarted: 'This duel has already started — wait for the host to return to the lobby.',
+    previewRoundFinished: 'This round just finished — wait for the host to return to the lobby.',
+    previewRoomFull: 'This party lobby is currently full.',
     joinCodeSubtitle: 'Enter a 6-character party code from your host or scan their QR code.',
     kickedNotice: 'You were removed from the party lobby by the host.',
     roomCodeLabel: 'Party Code',
     yourNicknameLabel: 'Your Nickname',
     nicknamePlaceholder: 'e.g. Alex',
     joinLobbyCta: 'Join Lobby',
-    orDivider: 'or',
-    hostNewPartyCta: 'Host New Party',
     scanToJoinBadge: 'SCAN TO JOIN',
     matchupsRuleBadge: (count) => `${count} Matchups • 10s`,
     scanInstructions: 'Friends can scan this QR code with their phone camera to join instantly.',
     copyInviteLink: 'Copy Link',
+    copyCodeLabel: 'Copy Code',
+    copyCodeA11y: 'Copy party code',
     linkCopied: 'Copied!',
     copyInviteA11y: 'Copy party invite link',
     lobbyMembersTitle: 'Lobby Members',
@@ -916,6 +923,13 @@ const en: TranslationDictionary = {
     finalizeNowCta: 'End Wait & Finalize Standings Now',
     playNewGameCta: 'Play New Game',
     startingNewGameLabel: 'Loading 25 New Matchups...',
+    backToLobbyCta: 'Back to Lobby (QR & Bots)',
+    waitUntilRoundFinishedHint:
+      'Wait for everyone to finish (or finalize standings above) before starting a new round.',
+    hostDisconnectedNotice: (hostName) => `${hostName} appears to have disconnected.`,
+    claimHostCta: 'Claim Host',
+    requiresTwoPlayersResults: (minPlayers) =>
+      `Requires at least ${minPlayers} players to play — head back to the lobby to invite friends or add bots.`,
     waitingForHostNewGame: (hostName) =>
       `Waiting for ${hostName} to start a new game with 25 fresh matchups...`,
     shareStandingsCta: 'Share Standings',
@@ -993,7 +1007,6 @@ const es: TranslationDictionary = {
     feedbackBannerSubtitle:
       'Comparte ideas, problemas con canciones o errores directamente con el creador',
     feedbackBannerAction: 'Escribir',
-    footerRules: '4 categorías diarias • 10,0s por carta • 1 partida por categoría/día',
     privacyLinkLabel: 'Acerca de y Privacidad',
     privacyLinkA11y: 'Leer información sobre Chart Duel y política de privacidad',
   },
@@ -1322,7 +1335,6 @@ const es: TranslationDictionary = {
     screenTitle: 'Duelo con amigos',
     screenSubtitle: (maxPlayers, matchups) => `Hasta ${maxPlayers} jugadores • ${matchups} duelos`,
     defaultHostName: 'Anfitrión',
-    leaveButton: 'Salir',
     leavePartyA11y: 'Salir de la sala y volver al inicio',
     creatingPartyTitle: 'Creando sala...',
     loadingPartyTitle: 'Cargando sala...',
@@ -1330,18 +1342,21 @@ const es: TranslationDictionary = {
     joinHostPartyTitle: (hostName) => `Únete a la sala de ${hostName}`,
     joinOrHostTitle: 'Unirse a un duelo',
     previewLobbySubtitle: (current, max) => `${current}/${max} jugadores en sala • Ingresa tu apodo`,
+    previewAlreadyStarted: 'Este duelo ya comenzó — espera a que el anfitrión vuelva a la sala.',
+    previewRoundFinished: 'Esta partida acaba de terminar — espera a que el anfitrión vuelva a la sala.',
+    previewRoomFull: 'Esta sala está llena en este momento.',
     joinCodeSubtitle: 'Ingresa el código de 6 caracteres del anfitrión o escanea su código QR.',
     kickedNotice: 'El anfitrión te retiró de la sala.',
     roomCodeLabel: 'Código de sala',
     yourNicknameLabel: 'Tu apodo',
     nicknamePlaceholder: 'ej. Alex',
     joinLobbyCta: 'Unirse a la sala',
-    orDivider: 'o',
-    hostNewPartyCta: 'Crear nueva sala',
     scanToJoinBadge: 'ESCANEA PARA UNIRTE',
     matchupsRuleBadge: (count) => `${count} duelos • 10s`,
     scanInstructions: 'Tus amigos pueden escanear este QR con la cámara del teléfono para entrar.',
     copyInviteLink: 'Copiar enlace',
+    copyCodeLabel: 'Copiar código',
+    copyCodeA11y: 'Copiar código de sala',
     linkCopied: '¡Copiado!',
     copyInviteA11y: 'Copiar enlace de invitación',
     lobbyMembersTitle: 'Jugadores en sala',
@@ -1400,6 +1415,13 @@ const es: TranslationDictionary = {
     finalizeNowCta: 'Finalizar espera y cerrar resultados',
     playNewGameCta: 'Jugar nueva partida',
     startingNewGameLabel: 'Cargando 25 duelos nuevos...',
+    backToLobbyCta: 'Volver a la sala (QR y bots)',
+    waitUntilRoundFinishedHint:
+      'Espera a que todos terminen (o cierra los resultados arriba) antes de iniciar otra partida.',
+    hostDisconnectedNotice: (hostName) => `Parece que ${hostName} se desconectó.`,
+    claimHostCta: 'Tomar control de anfitrión',
+    requiresTwoPlayersResults: (minPlayers) =>
+      `Se necesitan al menos ${minPlayers} jugadores para jugar: vuelve a la sala para invitar amigos o añadir bots.`,
     waitingForHostNewGame: (hostName) =>
       `Esperando a que ${hostName} inicie una nueva partida con 25 canciones nuevas...`,
     shareStandingsCta: 'Compartir tabla',
@@ -1477,7 +1499,6 @@ const fr: TranslationDictionary = {
     feedbackBannerSubtitle:
       'Partagez vos idées, problèmes de titres ou anomalies directement avec le créateur',
     feedbackBannerAction: 'Écrire',
-    footerRules: '4 catégories par jour • 10,0s par carte • 1 partie par catégorie/jour',
     privacyLinkLabel: 'À propos et Confidentialité',
     privacyLinkA11y: 'Consulter la page À propos et la politique de confidentialité de Chart Duel',
   },
@@ -1807,7 +1828,6 @@ const fr: TranslationDictionary = {
     screenTitle: 'Duel entre amis',
     screenSubtitle: (maxPlayers, matchups) => `Jusqu'à ${maxPlayers} joueurs • ${matchups} manches`,
     defaultHostName: 'Hôte',
-    leaveButton: 'Quitter',
     leavePartyA11y: "Quitter le salon et retourner à l'accueil",
     creatingPartyTitle: 'Création du salon...',
     loadingPartyTitle: 'Chargement du salon...',
@@ -1815,18 +1835,21 @@ const fr: TranslationDictionary = {
     joinHostPartyTitle: (hostName) => `Rejoindre le salon de ${hostName}`,
     joinOrHostTitle: 'Rejoindre un duel',
     previewLobbySubtitle: (current, max) => `${current}/${max} joueurs dans le salon • Entrez votre pseudo`,
+    previewAlreadyStarted: "Ce duel a déjà commencé — attendez que l'hôte retourne au salon.",
+    previewRoundFinished: "Cette partie vient de se terminer — attendez que l'hôte retourne au salon.",
+    previewRoomFull: 'Ce salon est actuellement complet.',
     joinCodeSubtitle: "Saisissez le code à 6 caractères de l'hôte ou scannez son QR code.",
     kickedNotice: "Vous avez été retiré du salon par l'hôte.",
     roomCodeLabel: 'Code du salon',
     yourNicknameLabel: 'Votre pseudo',
     nicknamePlaceholder: 'ex. Alex',
     joinLobbyCta: 'Rejoindre le salon',
-    orDivider: 'ou',
-    hostNewPartyCta: 'Créer un nouveau salon',
     scanToJoinBadge: 'SCANNEZ POUR REJOINDRE',
     matchupsRuleBadge: (count) => `${count} manches • 10s`,
     scanInstructions: 'Vos amis peuvent scanner ce QR code avec la caméra de leur téléphone.',
     copyInviteLink: 'Copier le lien',
+    copyCodeLabel: 'Copier le code',
+    copyCodeA11y: 'Copier le code du salon',
     linkCopied: 'Copié !',
     copyInviteA11y: "Copier le lien d'invitation",
     lobbyMembersTitle: 'Joueurs du salon',
@@ -1885,6 +1908,13 @@ const fr: TranslationDictionary = {
     finalizeNowCta: 'Clôturer le classement maintenant',
     playNewGameCta: 'Nouvelle partie',
     startingNewGameLabel: 'Chargement de 25 nouvelles manches...',
+    backToLobbyCta: 'Retour au salon (QR et bots)',
+    waitUntilRoundFinishedHint:
+      'Attendez que tout le monde termine (ou clôturez le classement ci-dessus) avant de relancer.',
+    hostDisconnectedNotice: (hostName) => `${hostName} semble s'être déconnecté.`,
+    claimHostCta: 'Devenir hôte',
+    requiresTwoPlayersResults: (minPlayers) =>
+      `Il faut au moins ${minPlayers} joueurs pour rejouer : retournez au salon pour inviter des amis ou ajouter des bots.`,
     waitingForHostNewGame: (hostName) =>
       `En attente que ${hostName} lance une nouvelle partie avec 25 nouveaux titres...`,
     shareStandingsCta: 'Partager le classement',

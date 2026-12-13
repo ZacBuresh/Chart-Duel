@@ -12,6 +12,7 @@ import { captureServerException, logServerEvent } from '../../../../services/ser
 import { MAX_SCORE } from '../../../../services/scoring';
 import {
   DEFAULT_BOT_DIFFICULTY,
+  FRIEND_DUEL_HOST_DISCONNECT_MS,
   MAX_FRIEND_DUEL_BOTS,
   MIN_FRIEND_DUEL_PLAYERS,
   type FriendDuelBotDifficulty,
@@ -19,10 +20,13 @@ import {
 
 type ActionType =
   | 'progress'
+  | 'heartbeat'
+  | 'claim_host'
   | 'leave'
   | 'kick'
   | 'finalize'
   | 'new_game'
+  | 'return_to_lobby'
   | 'add_bot'
   | 'set_bot_difficulty';
 
@@ -78,7 +82,9 @@ export async function POST(request: Request): Promise<Response> {
 
     const { data: roomRow, error: roomError } = await supabase
       .from('friend_duel_rooms')
-      .select('id, code, status, max_players, host_secret, round_number, used_track_ids, expires_at')
+      .select(
+        'id, code, status, max_players, host_client_id, host_secret, host_last_seen_at, round_number, used_track_ids, expires_at'
+      )
       .eq('code', code)
       .maybeSingle();
 
@@ -91,7 +97,104 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const hostSecret = typeof body?.hostSecret === 'string' ? body.hostSecret.trim() : '';
-    const isAuthorizedHost = Boolean(hostSecret && hostSecret === roomRow.host_secret);
+    const requestClientId = sanitizeClientId(body?.clientId);
+    const isAuthorizedHost = Boolean(
+      (hostSecret && hostSecret === roomRow.host_secret) ||
+        (requestClientId && requestClientId === roomRow.host_client_id)
+    );
+
+    if (action === 'heartbeat') {
+      if (isAuthorizedHost) {
+        await supabase
+          .from('friend_duel_rooms')
+          .update({ host_last_seen_at: new Date().toISOString() })
+          .eq('id', roomRow.id);
+      }
+      return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
+    if (action === 'claim_host') {
+      if (!requestClientId) {
+        return Response.json({ error: 'Invalid player ID.', errorCode: 'invalid_request' }, { status: 400 });
+      }
+
+      if (Date.parse(roomRow.expires_at) < Date.now()) {
+        return Response.json(
+          { error: 'This party room has expired.', errorCode: 'room_expired' },
+          { status: 410 }
+        );
+      }
+
+      const { data: claimant, error: claimantErr } = await supabase
+        .from('friend_duel_players')
+        .select('id, client_id, is_host, status, bot_difficulty')
+        .eq('room_id', roomRow.id)
+        .eq('client_id', requestClientId)
+        .maybeSingle();
+
+      if (claimantErr) throw new Error(claimantErr.message);
+      if (!claimant || claimant.status === 'left' || claimant.bot_difficulty !== null) {
+        return Response.json(
+          { error: 'Only an active human player in the party can claim host.', errorCode: 'forbidden' },
+          { status: 403 }
+        );
+      }
+
+      if (claimant.is_host) {
+        await supabase
+          .from('friend_duel_rooms')
+          .update({ host_last_seen_at: new Date().toISOString() })
+          .eq('id', roomRow.id);
+        const snapshot = await fetchSanitizedRoomSnapshot(supabase, roomRow.id);
+        return Response.json(snapshot, { headers: { 'Cache-Control': 'no-store' } });
+      }
+
+      const { count: activeHostCount } = await supabase
+        .from('friend_duel_players')
+        .select('id', { count: 'exact', head: true })
+        .eq('room_id', roomRow.id)
+        .neq('status', 'left')
+        .eq('is_host', true);
+
+      const lastSeenMs = roomRow.host_last_seen_at ? Date.parse(roomRow.host_last_seen_at) : 0;
+      const hostIsStale =
+        !Number.isFinite(lastSeenMs) || Date.now() - lastSeenMs >= FRIEND_DUEL_HOST_DISCONNECT_MS;
+
+      if ((activeHostCount ?? 0) > 0 && !hostIsStale) {
+        return Response.json(
+          { error: 'The current host is still connected.', errorCode: 'host_still_active' },
+          { status: 409 }
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      await supabase
+        .from('friend_duel_players')
+        .update({ is_host: false })
+        .eq('room_id', roomRow.id)
+        .eq('is_host', true);
+
+      await supabase
+        .from('friend_duel_players')
+        .update({ is_host: true })
+        .eq('id', claimant.id);
+
+      await supabase
+        .from('friend_duel_rooms')
+        .update({
+          host_client_id: claimant.client_id,
+          host_secret: crypto.randomBytes(16).toString('hex'),
+          host_last_seen_at: nowIso,
+        })
+        .eq('id', roomRow.id);
+
+      const snapshot = await fetchSanitizedRoomSnapshot(supabase, roomRow.id);
+      logServerEvent('info', 'friend_duel.host_claimed', {
+        room_code: code,
+        duration_ms: Date.now() - startedAt,
+      });
+      return Response.json(snapshot, { headers: { 'Cache-Control': 'no-store' } });
+    }
 
     if (action === 'progress') {
       const clientId = sanitizeClientId(body?.clientId);
@@ -124,6 +227,13 @@ export async function POST(request: Request): Promise<Response> {
           .eq('status', 'playing');
       }
 
+      if (clientId === roomRow.host_client_id) {
+        await supabase
+          .from('friend_duel_rooms')
+          .update({ host_last_seen_at: new Date().toISOString() })
+          .eq('id', roomRow.id);
+      }
+
       return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
@@ -133,11 +243,42 @@ export async function POST(request: Request): Promise<Response> {
         return Response.json({ error: 'Invalid player ID.' }, { status: 400 });
       }
 
+      const wasHost = roomRow.host_client_id === clientId;
+
       await supabase
         .from('friend_duel_players')
-        .update({ status: 'left' })
+        .update({ status: 'left', is_host: false })
         .eq('room_id', roomRow.id)
         .eq('client_id', clientId);
+
+      // Migrate host role to the earliest remaining active human player when the host leaves
+      if (wasHost) {
+        const { data: nextHosts } = await supabase
+          .from('friend_duel_players')
+          .select('id, client_id')
+          .eq('room_id', roomRow.id)
+          .neq('status', 'left')
+          .is('bot_difficulty', null)
+          .order('joined_at', { ascending: true })
+          .limit(1);
+
+        const nextHost = nextHosts?.[0] ?? null;
+        if (nextHost) {
+          await supabase
+            .from('friend_duel_players')
+            .update({ is_host: true })
+            .eq('id', nextHost.id);
+
+          await supabase
+            .from('friend_duel_rooms')
+            .update({
+              host_client_id: nextHost.client_id,
+              host_secret: crypto.randomBytes(16).toString('hex'),
+              host_last_seen_at: new Date().toISOString(),
+            })
+            .eq('id', roomRow.id);
+        }
+      }
 
       // If everyone remaining during 'playing' is already finished, auto-finalize the room
       if (roomRow.status === 'playing') {
@@ -307,7 +448,7 @@ export async function POST(request: Request): Promise<Response> {
 
       await supabase
         .from('friend_duel_rooms')
-        .update({ status: 'finished', finished_at: nowIso })
+        .update({ status: 'finished', finished_at: nowIso, host_last_seen_at: nowIso })
         .eq('id', roomRow.id);
 
       const snapshot = await fetchSanitizedRoomSnapshot(supabase, roomRow.id);
@@ -317,6 +458,66 @@ export async function POST(request: Request): Promise<Response> {
         duration_ms: Date.now() - startedAt,
       });
 
+      return Response.json(snapshot, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
+    if (action === 'return_to_lobby') {
+      if (!isAuthorizedHost) {
+        return Response.json(
+          { error: 'Only the host can return the party to the lobby.', errorCode: 'forbidden' },
+          { status: 403 }
+        );
+      }
+
+      if (Date.parse(roomRow.expires_at) < Date.now()) {
+        return Response.json(
+          { error: 'This party room has expired.', errorCode: 'room_expired' },
+          { status: 410 }
+        );
+      }
+
+      if (roomRow.status === 'playing') {
+        return Response.json(
+          {
+            error: 'Wait for everyone to finish or end the round first.',
+            errorCode: 'players_still_playing',
+          },
+          { status: 409 }
+        );
+      }
+
+      const nextRound = (roomRow.round_number ?? 1) + 1;
+
+      const { error: updateRoomError } = await supabase
+        .from('friend_duel_rooms')
+        .update({
+          status: 'waiting',
+          round_number: nextRound,
+          matchups: null,
+          started_at: null,
+          finished_at: null,
+          host_last_seen_at: new Date().toISOString(),
+        })
+        .eq('id', roomRow.id);
+
+      if (updateRoomError) throw new Error(updateRoomError.message);
+
+      const { error: resetPlayersError } = await supabase
+        .from('friend_duel_players')
+        .update({
+          status: 'joined',
+          current_card_index: 0,
+          score: 0,
+          correct_count: 0,
+          avg_answer_ms: null,
+          finished_at: null,
+        })
+        .eq('room_id', roomRow.id)
+        .neq('status', 'left');
+
+      if (resetPlayersError) throw new Error(resetPlayersError.message);
+
+      const snapshot = await fetchSanitizedRoomSnapshot(supabase, roomRow.id);
       return Response.json(snapshot, { headers: { 'Cache-Control': 'no-store' } });
     }
 
@@ -332,6 +533,16 @@ export async function POST(request: Request): Promise<Response> {
         return Response.json(
           { error: 'This party room has expired.', errorCode: 'room_expired' },
           { status: 410 }
+        );
+      }
+
+      if (roomRow.status === 'playing') {
+        return Response.json(
+          {
+            error: 'Wait for everyone to finish or end the round first.',
+            errorCode: 'players_still_playing',
+          },
+          { status: 409 }
         );
       }
 
@@ -373,6 +584,7 @@ export async function POST(request: Request): Promise<Response> {
           used_track_ids: nextUsedTrackIds,
           started_at: nowIso,
           finished_at: null,
+          host_last_seen_at: nowIso,
         })
         .eq('id', roomRow.id);
 

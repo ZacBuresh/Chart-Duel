@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import {
   addFriendDuelBot,
+  claimFriendDuelHost,
   createFriendDuelRoom,
   fetchFriendDuelRoom,
   finalizeFriendDuelRoom,
@@ -11,6 +12,8 @@ import {
   kickFriendDuelPlayer,
   leaveFriendDuelRoom,
   rankFriendDuelPlayers,
+  returnFriendDuelToLobby,
+  sendFriendDuelHeartbeat,
   sendFriendDuelProgress,
   setFriendDuelBotDifficulty,
   startFriendDuelRoom,
@@ -23,11 +26,14 @@ import {
 import { trackFeatureUsed } from '../services/monitoring';
 import { calculateCardScore, CARD_DURATION_MS, INITIAL_COMBO } from '../services/scoring';
 import {
+  clearFriendDuelProgress,
   clearFriendDuelSession,
   getOrCreateAnonymousUserId,
   loadFriendDuelNickname,
+  loadFriendDuelProgress,
   loadFriendDuelSession,
   saveFriendDuelNickname,
+  saveFriendDuelProgress,
   saveFriendDuelSession,
   type DuelGuess,
   type DuelOutcome,
@@ -35,6 +41,7 @@ import {
 import {
   DEFAULT_BOT_DIFFICULTY,
   FRIEND_DUEL_COUNTDOWN_MS,
+  FRIEND_DUEL_HOST_DISCONNECT_MS,
   isFriendDuelBot,
   MIN_FRIEND_DUEL_PLAYERS,
   type FriendDuelBotDifficulty,
@@ -80,6 +87,7 @@ export interface UseFriendDuelReturn {
   rankedPlayers: FriendDuelRankedPlayer[];
   me: FriendDuelPlayer | null;
   isHost: boolean;
+  isHostDisconnected: boolean;
   canStartDuel: boolean;
   allPlayersFinished: boolean;
   finishedCount: number;
@@ -104,6 +112,8 @@ export interface UseFriendDuelReturn {
   updateNickname: (displayName: string) => Promise<boolean>;
   startDuel: () => Promise<boolean>;
   startNewGame: () => Promise<boolean>;
+  returnToLobby: () => Promise<boolean>;
+  claimHost: () => Promise<boolean>;
   submitGuess: (guess: DuelGuess) => void;
   kickPlayer: (playerId: string) => Promise<void>;
   finalizeNow: () => Promise<void>;
@@ -203,6 +213,7 @@ export function useFriendDuel({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [kickedNotice, setKickedNotice] = useState<boolean>(false);
+  const [clockTickMs, setClockTickMs] = useState<number>(() => Date.now());
 
   const phaseRef = useRef<FriendDuelPhase>(phase);
   const roomRef = useRef<FriendDuelRoom | null>(room);
@@ -212,12 +223,18 @@ export function useFriendDuel({
   const comboRef = useRef<number>(comboMultiplier);
   const resultsRef = useRef<DuelOutcome[]>(results);
   const remainingMsRef = useRef<number>(remainingMs);
+  const cardDeadlineMsRef = useRef<number | null>(null);
   const submissionsRef = useRef<FriendDuelCardSubmission[]>([]);
   const activeRoundNumberRef = useRef<number>(0);
   const submittingRef = useRef<boolean>(false);
+  const submittingFinishRef = useRef<boolean>(false);
+  const submitFinishRef = useRef<
+    ((code: string, roundNumber: number, submissions: FriendDuelCardSubmission[]) => Promise<void>) | null
+  >(null);
   const feedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const channelRef = useRef<FriendDuelChannelHandle | null>(null);
+  const pendingBroadcastsRef = useRef<Omit<FriendDuelBroadcastPayload, 'sentAt'>[]>([]);
   const didBootstrapRef = useRef<boolean>(false);
   const simulatedBotRoundRef = useRef<string | null>(null);
   const botTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -262,8 +279,56 @@ export function useFriendDuel({
     (nextRoom: FriendDuelRoom) => {
       clearTimers();
       submittingRef.current = false;
-      submissionsRef.current = [];
       activeRoundNumberRef.current = nextRoom.round_number;
+
+      const totalMatchups = nextRoom.matchups?.length ?? 0;
+      const saved = loadFriendDuelProgress(nextRoom.code, nextRoom.round_number);
+      const hasSavedProgress =
+        saved !== null &&
+        totalMatchups > 0 &&
+        (saved.submissions.length > 0 ||
+          saved.currentCardIndex > 0 ||
+          saved.cardDeadlineMs !== null);
+
+      if (hasSavedProgress && saved) {
+        submissionsRef.current = saved.submissions;
+        setScore(saved.score);
+        scoreRef.current = saved.score;
+        setComboMultiplier(saved.comboMultiplier);
+        comboRef.current = saved.comboMultiplier;
+        setResults(saved.results);
+        resultsRef.current = saved.results;
+        setLastFeedback(null);
+
+        if (saved.submissions.length >= totalMatchups) {
+          cardDeadlineMsRef.current = null;
+          remainingMsRef.current = 0;
+          setRemainingMs(0);
+          setPhase('results');
+          void submitFinishRef.current?.(nextRoom.code, nextRoom.round_number, saved.submissions);
+          return;
+        }
+
+        const restoredIndex = Math.min(saved.submissions.length, totalMatchups - 1);
+        const restoredDeadline = saved.cardDeadlineMs ?? Date.now() + CARD_DURATION_MS;
+        const restoredRemaining = Math.max(
+          0,
+          Math.min(CARD_DURATION_MS, restoredDeadline - Date.now())
+        );
+
+        setCurrentCardIndex(restoredIndex);
+        currentCardIndexRef.current = restoredIndex;
+        cardDeadlineMsRef.current = restoredDeadline;
+        remainingMsRef.current = restoredRemaining;
+        setRemainingMs(restoredRemaining);
+        setIsSubmittingFinish(false);
+        setPhase('playing');
+        return;
+      }
+
+      clearFriendDuelProgress();
+      submissionsRef.current = [];
+      cardDeadlineMsRef.current = null;
 
       setCurrentCardIndex(0);
       setScore(0);
@@ -276,7 +341,10 @@ export function useFriendDuel({
 
       const startedAtMs = nextRoom.started_at ? Date.parse(nextRoom.started_at) : Date.now();
       const targetPlayAtMs = Number.isFinite(startedAtMs)
-        ? Math.max(Date.now() + 900, Math.min(Date.now() + FRIEND_DUEL_COUNTDOWN_MS, startedAtMs + FRIEND_DUEL_COUNTDOWN_MS))
+        ? Math.max(
+            Date.now() + 900,
+            Math.min(Date.now() + FRIEND_DUEL_COUNTDOWN_MS, startedAtMs + FRIEND_DUEL_COUNTDOWN_MS)
+          )
         : Date.now() + FRIEND_DUEL_COUNTDOWN_MS;
 
       const tickCountdown = () => {
@@ -286,6 +354,20 @@ export function useFriendDuel({
             clearInterval(countdownIntervalRef.current);
             countdownIntervalRef.current = null;
           }
+          const firstDeadline = Date.now() + CARD_DURATION_MS;
+          cardDeadlineMsRef.current = firstDeadline;
+          remainingMsRef.current = CARD_DURATION_MS;
+          saveFriendDuelProgress({
+            code: nextRoom.code,
+            roundNumber: nextRoom.round_number,
+            currentCardIndex: 0,
+            score: 0,
+            comboMultiplier: INITIAL_COMBO,
+            results: [],
+            submissions: [],
+            cardDeadlineMs: firstDeadline,
+            updatedAt: new Date().toISOString(),
+          });
           setCountdownSeconds(0);
           setRemainingMs(CARD_DURATION_MS);
           setPhase('playing');
@@ -309,7 +391,10 @@ export function useFriendDuel({
       // Detect if the host removed this player from the lobby
       if (!mySeat && roomRef.current && roomRef.current.code === nextRoom.code) {
         clearTimers();
+        clearBotTimers();
         clearFriendDuelSession();
+        clearFriendDuelProgress();
+        cardDeadlineMsRef.current = null;
         setRoom(null);
         setPlayers([]);
         setHostSecret(null);
@@ -356,11 +441,17 @@ export function useFriendDuel({
 
       if (mergedRoom.status === 'waiting') {
         clearTimers();
+        clearBotTimers();
+        clearFriendDuelProgress();
+        cardDeadlineMsRef.current = null;
+        simulatedBotRoundRef.current = null;
         setPhase('lobby');
         return;
       }
 
       if (mergedRoom.status === 'finished' || mySeat.status === 'finished') {
+        clearFriendDuelProgress();
+        cardDeadlineMsRef.current = null;
         if (phaseRef.current !== 'results') {
           clearTimers();
           setPhase('results');
@@ -379,21 +470,21 @@ export function useFriendDuel({
           phaseRef.current === 'lobby' ||
           phaseRef.current === 'entry' ||
           phaseRef.current === 'initializing' ||
-          phaseRef.current === 'results';
+          (phaseRef.current === 'results' && !submittingFinishRef.current);
 
         if (isNewRound) {
           beginCountdownAndPlay(mergedRoom);
         }
       }
     },
-    [beginCountdownAndPlay, clearTimers, clientId]
+    [beginCountdownAndPlay, clearBotTimers, clearTimers, clientId]
   );
 
   const refreshRoomSnapshot = useCallback(
     async (code: string, options?: { lite?: boolean }) => {
       try {
         const useLite = Boolean(options?.lite);
-        const snapshot = await fetchFriendDuelRoom(code, { lite: useLite });
+        const snapshot = await fetchFriendDuelRoom(code, { lite: useLite, clientId });
 
         // If a lite poll discovered a newly started game whose deck we haven't downloaded yet,
         // do one full fetch to pull the locked 25-matchup deck.
@@ -404,7 +495,7 @@ export function useFriendDuel({
             roomRef.current.round_number !== snapshot.room.round_number);
 
         if (needsFullDeck) {
-          const fullSnapshot = await fetchFriendDuelRoom(code, { lite: false });
+          const fullSnapshot = await fetchFriendDuelRoom(code, { lite: false, clientId });
           applyRoomSnapshot(fullSnapshot);
           return;
         }
@@ -413,7 +504,10 @@ export function useFriendDuel({
       } catch (err) {
         if (isFriendDuelApiError(err) && (err.status === 404 || err.status === 410)) {
           clearTimers();
+          clearBotTimers();
           clearFriendDuelSession();
+          clearFriendDuelProgress();
+          cardDeadlineMsRef.current = null;
           setRoom(null);
           setPlayers([]);
           setHostSecret(null);
@@ -423,8 +517,16 @@ export function useFriendDuel({
         }
       }
     },
-    [applyRoomSnapshot, clearTimers]
+    [applyRoomSnapshot, clearBotTimers, clearTimers, clientId]
   );
+
+  const emitBroadcast = useCallback((payload: Omit<FriendDuelBroadcastPayload, 'sentAt'>) => {
+    if (channelRef.current) {
+      channelRef.current.broadcast(payload);
+    } else {
+      pendingBroadcastsRef.current.push(payload);
+    }
+  }, []);
 
   // Subscribe to Supabase Realtime Broadcast while connected to a room
   const activeRoomCode = room?.code ?? null;
@@ -434,41 +536,53 @@ export function useFriendDuel({
         channelRef.current.unsubscribe();
         channelRef.current = null;
       }
+      pendingBroadcastsRef.current = [];
       return;
     }
 
-    const handle = subscribeToFriendDuelChannel(activeRoomCode, (event: FriendDuelBroadcastPayload) => {
-      if (event.type === 'player_progress' && event.clientId) {
-        setPlayers((prev) =>
-          prev.map((p) =>
-            p.client_id === event.clientId && p.status === 'playing'
-              ? {
-                  ...p,
-                  current_card_index:
-                    typeof event.currentCardIndex === 'number'
-                      ? event.currentCardIndex
-                      : p.current_card_index,
-                  score: typeof event.score === 'number' ? event.score : p.score,
-                  correct_count:
-                    typeof event.correctCount === 'number' ? event.correctCount : p.correct_count,
-                }
-              : p
-          )
-        );
-        return;
-      }
+    const handle = subscribeToFriendDuelChannel(
+      activeRoomCode,
+      (event: FriendDuelBroadcastPayload) => {
+        if (event.type === 'player_progress' && event.clientId) {
+          setPlayers((prev) =>
+            prev.map((p) =>
+              p.client_id === event.clientId && p.status === 'playing'
+                ? {
+                    ...p,
+                    current_card_index:
+                      typeof event.currentCardIndex === 'number'
+                        ? event.currentCardIndex
+                        : p.current_card_index,
+                    score: typeof event.score === 'number' ? event.score : p.score,
+                    correct_count:
+                      typeof event.correctCount === 'number' ? event.correctCount : p.correct_count,
+                  }
+                : p
+            )
+          );
+          return;
+        }
 
-      if (
-        event.type === 'lobby_updated' ||
-        event.type === 'player_finished' ||
-        event.type === 'duel_finalized' ||
-        event.type === 'player_kicked'
-      ) {
-        void refreshRoomSnapshot(activeRoomCode, { lite: true });
-      } else if (event.type === 'duel_started') {
-        void refreshRoomSnapshot(activeRoomCode, { lite: false });
+        if (
+          event.type === 'lobby_updated' ||
+          event.type === 'player_finished' ||
+          event.type === 'duel_finalized' ||
+          event.type === 'player_kicked'
+        ) {
+          void refreshRoomSnapshot(activeRoomCode, { lite: true });
+        } else if (event.type === 'duel_started') {
+          void refreshRoomSnapshot(activeRoomCode, { lite: false });
+        }
+      },
+      () => {
+        while (pendingBroadcastsRef.current.length > 0) {
+          const queued = pendingBroadcastsRef.current.shift();
+          if (queued) {
+            handle?.broadcast(queued);
+          }
+        }
       }
-    });
+    );
 
     channelRef.current = handle;
     return () => {
@@ -479,13 +593,13 @@ export function useFriendDuel({
     };
   }, [activeRoomCode, refreshRoomSnapshot]);
 
-  // Lightweight fallback polling during lobby & results-waiting so mobile tab switches stay synced
+  // Lightweight fallback polling (?lite=1) during lobby & results so mobile tab switches stay synced
   useEffect(() => {
     if (!activeRoomCode) return;
     if (phase !== 'lobby' && phase !== 'results') return;
-    if (phase === 'results' && room?.status === 'finished') return;
 
-    const intervalMs = phase === 'results' ? 2500 : 4000;
+    const intervalMs =
+      phase === 'results' ? (room?.status === 'finished' ? 5000 : 2500) : 4000;
     const intervalId = setInterval(() => {
       if (Platform.OS === 'web' && typeof document !== 'undefined' && document.visibilityState !== 'visible') {
         return;
@@ -573,7 +687,7 @@ export function useFriendDuel({
 
         setPreviewRoom(null);
         applyRoomSnapshot({ room: res.room, players: res.players });
-        channelRef.current?.broadcast({ type: 'lobby_updated', clientId });
+        emitBroadcast({ type: 'lobby_updated', clientId });
         trackFeatureUsed('friend_duel_join', {
           room_code: res.room.code,
           player_count: res.players.length,
@@ -590,7 +704,7 @@ export function useFriendDuel({
         setIsBusy(false);
       }
     },
-    [applyRoomSnapshot, clientId]
+    [applyRoomSnapshot, clientId, emitBroadcast]
   );
 
   const updateNickname = useCallback(
@@ -628,7 +742,7 @@ export function useFriendDuel({
 
       if (normalizedCode.length === 6) {
         try {
-          const snapshot = await fetchFriendDuelRoom(normalizedCode);
+          const snapshot = await fetchFriendDuelRoom(normalizedCode, { clientId });
           const existingSeat = snapshot.players.find((p) => p.client_id === clientId);
           if (existingSeat) {
             const storedSession = loadFriendDuelSession(normalizedCode);
@@ -664,8 +778,7 @@ export function useFriendDuel({
 
   const startDuel = useCallback(async (): Promise<boolean> => {
     const currentCode = roomRef.current?.code;
-    const secret = hostSecretRef.current;
-    if (!currentCode || !secret) return false;
+    if (!currentCode) return false;
 
     setIsBusy(true);
     setErrorMessage(null);
@@ -674,7 +787,8 @@ export function useFriendDuel({
     try {
       const snapshot = await startFriendDuelRoom({
         code: currentCode,
-        hostSecret: secret,
+        hostSecret: hostSecretRef.current,
+        clientId,
       });
       channelRef.current?.broadcast({
         type: 'duel_started',
@@ -697,12 +811,11 @@ export function useFriendDuel({
     } finally {
       setIsBusy(false);
     }
-  }, [applyRoomSnapshot]);
+  }, [applyRoomSnapshot, clientId]);
 
   const startNewGame = useCallback(async (): Promise<boolean> => {
     const currentCode = roomRef.current?.code;
-    const secret = hostSecretRef.current;
-    if (!currentCode || !secret) return false;
+    if (!currentCode) return false;
 
     setIsBusy(true);
     setErrorMessage(null);
@@ -711,7 +824,8 @@ export function useFriendDuel({
     try {
       const snapshot = await startNewFriendDuelGame({
         code: currentCode,
-        hostSecret: secret,
+        hostSecret: hostSecretRef.current,
+        clientId,
       });
       channelRef.current?.broadcast({
         type: 'duel_started',
@@ -734,7 +848,70 @@ export function useFriendDuel({
     } finally {
       setIsBusy(false);
     }
-  }, [applyRoomSnapshot]);
+  }, [applyRoomSnapshot, clientId]);
+
+  const returnToLobby = useCallback(async (): Promise<boolean> => {
+    const currentCode = roomRef.current?.code;
+    if (!currentCode) return false;
+
+    setIsBusy(true);
+    setErrorMessage(null);
+    setErrorCode(null);
+
+    try {
+      clearTimers();
+      clearBotTimers();
+      clearFriendDuelProgress();
+      cardDeadlineMsRef.current = null;
+      simulatedBotRoundRef.current = null;
+
+      const snapshot = await returnFriendDuelToLobby({
+        code: currentCode,
+        hostSecret: hostSecretRef.current,
+        clientId,
+      });
+      applyRoomSnapshot(snapshot);
+      channelRef.current?.broadcast({ type: 'lobby_updated', clientId });
+      return true;
+    } catch (err) {
+      const message = isFriendDuelApiError(err)
+        ? err.error
+        : 'Could not return to the party lobby right now.';
+      setErrorMessage(message);
+      setErrorCode(isFriendDuelApiError(err) ? (err.errorCode ?? null) : null);
+      return false;
+    } finally {
+      setIsBusy(false);
+    }
+  }, [applyRoomSnapshot, clearBotTimers, clearTimers, clientId]);
+
+  const claimHost = useCallback(async (): Promise<boolean> => {
+    const currentCode = roomRef.current?.code;
+    if (!currentCode) return false;
+
+    setIsBusy(true);
+    setErrorMessage(null);
+    setErrorCode(null);
+
+    try {
+      const snapshot = await claimFriendDuelHost({
+        code: currentCode,
+        clientId,
+      });
+      applyRoomSnapshot(snapshot);
+      channelRef.current?.broadcast({ type: 'lobby_updated', clientId });
+      return true;
+    } catch (err) {
+      const message = isFriendDuelApiError(err)
+        ? err.error
+        : 'Could not claim host right now.';
+      setErrorMessage(message);
+      setErrorCode(isFriendDuelApiError(err) ? (err.errorCode ?? null) : null);
+      return false;
+    } finally {
+      setIsBusy(false);
+    }
+  }, [applyRoomSnapshot, clientId]);
 
   const submitFinishToServer = useCallback(
     async (
@@ -742,6 +919,8 @@ export function useFriendDuel({
       roundNumber: number,
       submissions: FriendDuelCardSubmission[]
     ) => {
+      if (submittingFinishRef.current) return;
+      submittingFinishRef.current = true;
       setIsSubmittingFinish(true);
       try {
         const res = await submitFriendDuelFinish({
@@ -750,6 +929,8 @@ export function useFriendDuel({
           roundNumber,
           submissions,
         });
+        clearFriendDuelProgress();
+        cardDeadlineMsRef.current = null;
         applyRoomSnapshot({ room: res.room, players: res.players });
         channelRef.current?.broadcast({
           type: res.allFinished ? 'duel_finalized' : 'player_finished',
@@ -765,11 +946,16 @@ export function useFriendDuel({
       } catch {
         // Keep local results view and retry sync on next poll
       } finally {
+        submittingFinishRef.current = false;
         setIsSubmittingFinish(false);
       }
     },
     [applyRoomSnapshot, clientId]
   );
+
+  useEffect(() => {
+    submitFinishRef.current = submitFinishToServer;
+  }, [submitFinishToServer]);
 
   const submitGuess = useCallback(
     (guess: DuelGuess) => {
@@ -783,7 +969,14 @@ export function useFriendDuel({
 
       submittingRef.current = true;
 
-      const clampedRemaining = Math.max(0, Math.min(CARD_DURATION_MS, remainingMsRef.current));
+      const wallRemaining =
+        guess === 'TIMEOUT'
+          ? 0
+          : cardDeadlineMsRef.current !== null
+            ? cardDeadlineMsRef.current - Date.now()
+            : remainingMsRef.current;
+      const clampedRemaining = Math.max(0, Math.min(CARD_DURATION_MS, wallRemaining));
+      cardDeadlineMsRef.current = null;
       const isCorrect = guess !== 'TIMEOUT' && guess === currentMatchup.correct_direction;
 
       const { pointsAwarded, nextScore, nextCombo } = calculateCardScore({
@@ -827,6 +1020,19 @@ export function useFriendDuel({
       const nextIndex = cardIdx + 1;
       const isCompleted = nextIndex >= matchups.length;
 
+      // Persist immediately so an accidental page reload or mobile tab eviction restores progress
+      saveFriendDuelProgress({
+        code: activeRoom.code,
+        roundNumber: activeRoom.round_number,
+        currentCardIndex: nextIndex,
+        score: nextScore,
+        comboMultiplier: nextCombo,
+        results: nextResults,
+        submissions: submissionsRef.current,
+        cardDeadlineMs: null,
+        updatedAt: new Date().toISOString(),
+      });
+
       // Instant live UI sync via Realtime Broadcast (0 DB writes / 0 Vercel calls),
       // plus throttled DB persistence every 4th matchup for fallback poll durability.
       channelRef.current?.broadcast({
@@ -857,6 +1063,7 @@ export function useFriendDuel({
         setLastFeedback(null);
 
         if (isCompleted) {
+          cardDeadlineMsRef.current = null;
           setRemainingMs(0);
           setPhase('results');
           void submitFinishToServer(
@@ -865,6 +1072,20 @@ export function useFriendDuel({
             submissionsRef.current
           );
         } else {
+          const nextDeadline = Date.now() + CARD_DURATION_MS;
+          cardDeadlineMsRef.current = nextDeadline;
+          remainingMsRef.current = CARD_DURATION_MS;
+          saveFriendDuelProgress({
+            code: activeRoom.code,
+            roundNumber: activeRoom.round_number,
+            currentCardIndex: nextIndex,
+            score: nextScore,
+            comboMultiplier: nextCombo,
+            results: nextResults,
+            submissions: submissionsRef.current,
+            cardDeadlineMs: nextDeadline,
+            updatedAt: new Date().toISOString(),
+          });
           setCurrentCardIndex(nextIndex);
           setRemainingMs(CARD_DURATION_MS);
           setPhase('playing');
@@ -874,32 +1095,58 @@ export function useFriendDuel({
     [clientId, submitFinishToServer]
   );
 
-  // 50ms countdown timer while playing a card
+  // Wall-clock 50ms countdown timer while playing a card (resistant to background tab throttling)
   useEffect(() => {
     if (phase !== 'playing') return;
 
-    const intervalId = setInterval(() => {
-      const next = Math.max(0, remainingMsRef.current - TIMER_TICK_MS);
+    if (cardDeadlineMsRef.current === null) {
+      cardDeadlineMsRef.current = Date.now() + remainingMsRef.current;
+    }
+
+    let firedTimeout = false;
+    const syncRemaining = () => {
+      if (firedTimeout) return;
+      const deadline = cardDeadlineMsRef.current ?? Date.now();
+      const next = Math.max(0, Math.min(CARD_DURATION_MS, deadline - Date.now()));
       remainingMsRef.current = next;
       setRemainingMs(next);
       if (next <= 0) {
+        firedTimeout = true;
         clearInterval(intervalId);
         submitGuess('TIMEOUT');
       }
-    }, TIMER_TICK_MS);
+    };
 
-    return () => clearInterval(intervalId);
+    const intervalId = setInterval(syncRemaining, TIMER_TICK_MS);
+    syncRemaining();
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        syncRemaining();
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      clearInterval(intervalId);
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
   }, [phase, currentCardIndex, submitGuess]);
 
   const kickPlayer = useCallback(
     async (targetPlayerId: string) => {
       const currentCode = roomRef.current?.code;
-      const secret = hostSecretRef.current;
-      if (!currentCode || !secret) return;
+      if (!currentCode) return;
       try {
         const snapshot = await kickFriendDuelPlayer({
           code: currentCode,
-          hostSecret: secret,
+          hostSecret: hostSecretRef.current,
+          clientId,
           targetPlayerId,
         });
         applyRoomSnapshot(snapshot);
@@ -913,18 +1160,18 @@ export function useFriendDuel({
         }
       }
     },
-    [applyRoomSnapshot]
+    [applyRoomSnapshot, clientId]
   );
 
   const finalizeNow = useCallback(async () => {
     const currentCode = roomRef.current?.code;
-    const secret = hostSecretRef.current;
-    if (!currentCode || !secret) return;
+    if (!currentCode) return;
     setIsBusy(true);
     try {
       const snapshot = await finalizeFriendDuelRoom({
         code: currentCode,
-        hostSecret: secret,
+        hostSecret: hostSecretRef.current,
+        clientId,
       });
       applyRoomSnapshot(snapshot);
       channelRef.current?.broadcast({ type: 'duel_finalized' });
@@ -935,14 +1182,16 @@ export function useFriendDuel({
     } finally {
       setIsBusy(false);
     }
-  }, [applyRoomSnapshot]);
+  }, [applyRoomSnapshot, clientId]);
 
   const leaveParty = useCallback(async () => {
     const currentCode = roomRef.current?.code;
     clearTimers();
     clearBotTimers();
+    cardDeadlineMsRef.current = null;
     simulatedBotRoundRef.current = null;
     clearFriendDuelSession();
+    clearFriendDuelProgress();
 
     if (currentCode) {
       await leaveFriendDuelRoom({ code: currentCode, clientId });
@@ -967,8 +1216,7 @@ export function useFriendDuel({
   const addBot = useCallback(
     async (difficulty: FriendDuelBotDifficulty = DEFAULT_BOT_DIFFICULTY): Promise<boolean> => {
       const currentRoom = roomRef.current;
-      const secret = hostSecretRef.current;
-      if (!currentRoom || !secret || currentRoom.status !== 'waiting') return false;
+      if (!currentRoom || currentRoom.status !== 'waiting') return false;
 
       setIsBusy(true);
       setErrorMessage(null);
@@ -976,7 +1224,8 @@ export function useFriendDuel({
       try {
         const snapshot = await addFriendDuelBot({
           code: currentRoom.code,
-          hostSecret: secret,
+          hostSecret: hostSecretRef.current,
+          clientId,
           difficulty,
         });
         applyRoomSnapshot(snapshot);
@@ -999,15 +1248,15 @@ export function useFriendDuel({
   const setBotDifficulty = useCallback(
     async (targetPlayerId: string, difficulty: FriendDuelBotDifficulty): Promise<boolean> => {
       const currentRoom = roomRef.current;
-      const secret = hostSecretRef.current;
-      if (!currentRoom || !secret || currentRoom.status !== 'waiting') return false;
+      if (!currentRoom || currentRoom.status !== 'waiting') return false;
 
       setErrorMessage(null);
       setErrorCode(null);
       try {
         const snapshot = await setFriendDuelBotDifficulty({
           code: currentRoom.code,
-          hostSecret: secret,
+          hostSecret: hostSecretRef.current,
+          clientId,
           targetPlayerId,
           difficulty,
         });
@@ -1062,12 +1311,57 @@ export function useFriendDuel({
     void submitFinishToServer(activeRoom.code, activeRoom.round_number, completedSubs);
   }, [clearTimers, submitFinishToServer]);
 
+  const me = useMemo(
+    () => players.find((p) => p.client_id === clientId) ?? null,
+    [clientId, players]
+  );
+
+  const isHost = Boolean(me?.is_host);
+  const canStartDuel = isHost && players.length >= MIN_FRIEND_DUEL_PLAYERS;
+
+  // Keep host_last_seen_at fresh during active gameplay (lobby & results refresh via polls)
+  useEffect(() => {
+    if (!activeRoomCode || !isHost) return;
+    if (phase !== 'countdown' && phase !== 'playing' && phase !== 'feedback') return;
+
+    const intervalId = setInterval(() => {
+      void sendFriendDuelHeartbeat({
+        code: activeRoomCode,
+        clientId,
+        hostSecret: hostSecretRef.current,
+      });
+    }, 12_000);
+
+    return () => clearInterval(intervalId);
+  }, [activeRoomCode, clientId, isHost, phase]);
+
+  // Lightweight local clock tick for non-hosts to detect a silently disconnected host
+  useEffect(() => {
+    if (!activeRoomCode || isHost) return;
+    if (phase !== 'lobby' && phase !== 'results') return;
+
+    const intervalId = setInterval(() => {
+      setClockTickMs(Date.now());
+    }, 2000);
+
+    return () => clearInterval(intervalId);
+  }, [activeRoomCode, isHost, phase]);
+
+  const isHostDisconnected = useMemo(() => {
+    if (!room || isHost) return false;
+    const hasActiveHost = players.some((p) => p.is_host && p.status !== 'left');
+    if (!hasActiveHost) return true;
+    const lastSeenMs = room.host_last_seen_at ? Date.parse(room.host_last_seen_at) : NaN;
+    if (!Number.isFinite(lastSeenMs)) return false;
+    return clockTickMs - lastSeenMs >= FRIEND_DUEL_HOST_DISCONNECT_MS;
+  }, [clockTickMs, isHost, players, room]);
+
   // Host-driven AI bot runner: simulates every bot stepping through all 25 matchups live
   // according to its configured difficulty (easy / medium / hard) and submitting its
   // server-verified final score via /api/friend-duel/finish.
   useEffect(() => {
     if (!room || room.status !== 'playing' || !room.matchups || room.matchups.length === 0) return;
-    if (!hostSecret) return;
+    if (!isHost) return;
 
     const roundKey = `${room.code}:${room.round_number}`;
     if (simulatedBotRoundRef.current === roundKey) return;
@@ -1093,7 +1387,9 @@ export function useFriendDuel({
         profile.variance
       );
       const stepMs = profile.baseStepMs + (botIdx % 4) * 140;
-      const initialDelayMs = FRIEND_DUEL_COUNTDOWN_MS + 350 + botIdx * 240;
+      const resumeFromIdx = Math.max(0, Math.min(bot.current_card_index, totalMatchups - 1));
+      const initialDelayMs =
+        resumeFromIdx > 0 ? 500 + botIdx * 180 : FRIEND_DUEL_COUNTDOWN_MS + 350 + botIdx * 240;
 
       const botSubs: FriendDuelCardSubmission[] = [];
       let runningScore = 0;
@@ -1128,11 +1424,13 @@ export function useFriendDuel({
           remainingMs: remaining,
         });
 
+        if (cardIdx < resumeFromIdx) continue;
+
         const snapshotCardIndex = cardIdx + 1;
         const snapshotScore = runningScore;
         const snapshotCorrect = runningCorrect;
         const isLastCard = cardIdx === totalMatchups - 1;
-        const fireAtMs = initialDelayMs + cardIdx * stepMs;
+        const fireAtMs = initialDelayMs + (cardIdx - resumeFromIdx) * stepMs;
 
         if (!isLastCard) {
           const stepTimer = setTimeout(() => {
@@ -1206,15 +1504,7 @@ export function useFriendDuel({
         }
       }
     });
-  }, [applyRoomSnapshot, clearBotTimers, clientId, hostSecret, players, room]);
-
-  const me = useMemo(
-    () => players.find((p) => p.client_id === clientId) ?? null,
-    [clientId, players]
-  );
-
-  const isHost = Boolean(me?.is_host && hostSecret);
-  const canStartDuel = isHost && players.length >= MIN_FRIEND_DUEL_PLAYERS;
+  }, [applyRoomSnapshot, clearBotTimers, clientId, isHost, players, room]);
 
   const rankedPlayers = useMemo(() => rankFriendDuelPlayers(players), [players]);
   const finishedCount = useMemo(
@@ -1238,6 +1528,7 @@ export function useFriendDuel({
     rankedPlayers,
     me,
     isHost,
+    isHostDisconnected,
     canStartDuel,
     allPlayersFinished,
     finishedCount,
@@ -1262,6 +1553,8 @@ export function useFriendDuel({
     updateNickname,
     startDuel,
     startNewGame,
+    returnToLobby,
+    claimHost,
     submitGuess,
     kickPlayer,
     finalizeNow,

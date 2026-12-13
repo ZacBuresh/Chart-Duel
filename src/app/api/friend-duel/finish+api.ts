@@ -41,7 +41,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const { data: roomRow, error: roomError } = await supabase
       .from('friend_duel_rooms')
-      .select('id, code, status, round_number, matchups')
+      .select('id, code, status, host_client_id, round_number, matchups')
       .eq('code', code)
       .maybeSingle();
 
@@ -125,7 +125,15 @@ export async function POST(request: Request): Promise<Response> {
         .update({
           status: 'finished',
           finished_at: new Date().toISOString(),
+          ...(clientId === roomRow.host_client_id
+            ? { host_last_seen_at: new Date().toISOString() }
+            : {}),
         })
+        .eq('id', roomRow.id);
+    } else if (clientId === roomRow.host_client_id) {
+      await supabase
+        .from('friend_duel_rooms')
+        .update({ host_last_seen_at: new Date().toISOString() })
         .eq('id', roomRow.id);
     }
 

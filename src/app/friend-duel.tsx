@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -13,10 +13,10 @@ import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
   Clock,
-  LogOut,
   QrCode,
   Trophy,
   Users,
+  X,
   Zap,
 } from 'lucide-react-native';
 
@@ -39,6 +39,14 @@ import {
   FRIEND_DUEL_MATCHUP_COUNT,
   MAX_FRIEND_DUEL_PLAYERS,
 } from '../../services/types';
+
+function extractRoomCode(raw: string): string {
+  const urlCodeMatch = raw.match(/[?&]code=([a-zA-Z0-9]{6})/i);
+  if (urlCodeMatch) {
+    return urlCodeMatch[1].toUpperCase();
+  }
+  return raw.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, FRIEND_DUEL_CODE_LENGTH);
+}
 
 export default function FriendDuelScreen() {
   const { t, formatNumber, formatSeconds, formatCombo } = useI18n();
@@ -67,6 +75,7 @@ export default function FriendDuelScreen() {
     rankedPlayers,
     me,
     isHost,
+    isHostDisconnected,
     canStartDuel,
     allPlayersFinished,
     finishedCount,
@@ -84,11 +93,12 @@ export default function FriendDuelScreen() {
     kickedNotice,
     savedNickname,
     previewRoom,
-    createParty,
     joinParty,
     updateNickname,
     startDuel,
     startNewGame,
+    returnToLobby,
+    claimHost,
     submitGuess,
     kickPlayer,
     finalizeNow,
@@ -119,8 +129,32 @@ export default function FriendDuelScreen() {
 
   const [nicknameInput, setNicknameInput] = useState<string>(savedNickname);
   const [codeInput, setCodeInput] = useState<string>(
-    initialCode ? initialCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, FRIEND_DUEL_CODE_LENGTH) : ''
+    initialCode ? extractRoomCode(initialCode) : ''
   );
+  const codeHistoryRef = useRef<string[]>([]);
+
+  const handleCodeChange = useCallback(
+    (rawVal: string) => {
+      clearError();
+      const next = extractRoomCode(rawVal);
+      if (next !== codeInput) {
+        codeHistoryRef.current.push(codeInput);
+        if (codeHistoryRef.current.length > 20) {
+          codeHistoryRef.current.shift();
+        }
+        setCodeInput(next);
+      }
+    },
+    [clearError, codeInput]
+  );
+
+  const handleCodeUndo = useCallback(() => {
+    const previous = codeHistoryRef.current.pop();
+    if (typeof previous === 'string') {
+      clearError();
+      setCodeInput(previous);
+    }
+  }, [clearError]);
 
   // Sync URL query param to ?code=XXXXXX once inside a room so browser refreshes reconnect cleanly
   useEffect(() => {
@@ -220,10 +254,6 @@ export default function FriendDuelScreen() {
     const targetCode = previewRoom?.room.code ?? codeInput;
     await joinParty(targetCode, nicknameInput);
   }, [codeInput, joinParty, nicknameInput, previewRoom?.room.code]);
-
-  const handleHostFromEntry = useCallback(async () => {
-    await createParty(nicknameInput || t.friendDuel.defaultHostName);
-  }, [createParty, nicknameInput, t.friendDuel.defaultHostName]);
 
   const isFeedback = phase === 'feedback';
   const activeMatchup = isFeedback && lastFeedback ? lastFeedback.matchup : currentMatchup;
@@ -685,6 +715,15 @@ export default function FriendDuelScreen() {
   // Non-Playing Phases (Initializing / Entry / Lobby / Countdown / Results)
   // ============================================================================
   const previewHost = previewRoom?.players.find((p) => p.is_host) ?? previewRoom?.players[0] ?? null;
+  const previewBlockMessage = previewRoom
+    ? previewRoom.room.status === 'playing'
+      ? t.friendDuel.previewAlreadyStarted
+      : previewRoom.room.status === 'finished'
+        ? t.friendDuel.previewRoundFinished
+        : previewRoom.players.length >= previewRoom.room.max_players
+          ? t.friendDuel.previewRoomFull
+          : null
+    : null;
 
   const content = (
     <View
@@ -720,19 +759,6 @@ export default function FriendDuelScreen() {
             </Text>
           </View>
         </View>
-
-        {room && (phase === 'lobby' || phase === 'results') && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t.friendDuel.leavePartyA11y}
-            onPress={handleBackHome}
-            className="flex-row items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 hover:bg-rose-500/20">
-            <LogOut size={14} color="#FB7185" />
-            <Text className="text-xs font-extrabold text-rose-200">
-              {t.friendDuel.leaveButton}
-            </Text>
-          </Pressable>
-        )}
       </View>
 
       {/* Initializing Spinner */}
@@ -780,6 +806,14 @@ export default function FriendDuelScreen() {
             </View>
           )}
 
+          {previewBlockMessage && (
+            <View className="rounded-2xl border border-amber-400/40 bg-amber-500/15 px-4 py-2.5">
+              <Text className="text-center text-xs font-bold text-amber-200">
+                {previewBlockMessage}
+              </Text>
+            </View>
+          )}
+
           {errorMessage && (
             <View className="rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5">
               <Text className="text-center text-xs font-bold text-rose-200">{errorMessage}</Text>
@@ -792,21 +826,40 @@ export default function FriendDuelScreen() {
                 <Text className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
                   {t.friendDuel.roomCodeLabel}
                 </Text>
-                <TextInput
-                  value={codeInput}
-                  onChangeText={(val) => {
-                    clearError();
-                    setCodeInput(
-                      val.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, FRIEND_DUEL_CODE_LENGTH)
-                    );
-                  }}
-                  placeholder="K7M9P2"
-                  placeholderTextColor="#475569"
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                  maxLength={FRIEND_DUEL_CODE_LENGTH}
-                  className="rounded-2xl border border-[#1E293B] bg-[#090D16] px-4 py-3.5 text-center text-xl font-black tracking-[0.25em] text-white"
-                />
+                <View className="relative justify-center">
+                  <TextInput
+                    value={codeInput}
+                    onChangeText={handleCodeChange}
+                    onKeyPress={(e) => {
+                      const nativeEvt = e.nativeEvent as unknown as {
+                        key?: string;
+                        ctrlKey?: boolean;
+                        metaKey?: boolean;
+                      };
+                      if (
+                        (nativeEvt.ctrlKey || nativeEvt.metaKey) &&
+                        nativeEvt.key?.toLowerCase() === 'z'
+                      ) {
+                        e.preventDefault?.();
+                        handleCodeUndo();
+                      }
+                    }}
+                    placeholder="K7M9P2"
+                    placeholderTextColor="#475569"
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    className="rounded-2xl border border-[#1E293B] bg-[#090D16] px-11 py-3.5 text-center text-xl font-black tracking-[0.25em] text-white"
+                  />
+                  {codeInput.length > 0 && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Clear party code"
+                      onPress={() => handleCodeChange('')}
+                      className="absolute right-3 h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-800">
+                      <X size={16} color="#94A3B8" />
+                    </Pressable>
+                  )}
+                </View>
               </View>
             )}
 
@@ -833,12 +886,14 @@ export default function FriendDuelScreen() {
               accessibilityLabel={t.friendDuel.joinLobbyCta}
               disabled={
                 isBusy ||
+                Boolean(previewBlockMessage) ||
                 nicknameInput.trim().length === 0 ||
                 (!previewRoom && codeInput.length !== FRIEND_DUEL_CODE_LENGTH)
               }
               onPress={handleJoinSubmit}
               className={`mt-1 flex-row items-center justify-center gap-2 rounded-2xl py-4 shadow-lg active:scale-[0.98] ${
                 !isBusy &&
+                !previewBlockMessage &&
                 nicknameInput.trim().length > 0 &&
                 (Boolean(previewRoom) || codeInput.length === FRIEND_DUEL_CODE_LENGTH)
                   ? 'border-b-4 border-cyan-700 bg-cyan-400 hover:bg-cyan-300'
@@ -849,26 +904,6 @@ export default function FriendDuelScreen() {
               ) : null}
               <Text className="text-base font-black tracking-wide text-[#042F2E]">
                 {t.friendDuel.joinLobbyCta}
-              </Text>
-            </Pressable>
-
-            <View className="my-1 flex-row items-center gap-3">
-              <View className="h-px flex-1 bg-[#1E293B]" />
-              <Text className="text-[11px] font-bold uppercase tracking-widest text-slate-500">
-                {t.friendDuel.orDivider}
-              </Text>
-              <View className="h-px flex-1 bg-[#1E293B]" />
-            </View>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t.home.friendDuelHostCta}
-              disabled={isBusy}
-              onPress={handleHostFromEntry}
-              className="flex-row items-center justify-center gap-2 rounded-2xl border border-emerald-400/35 bg-emerald-500/15 py-3.5 hover:bg-emerald-500/25">
-              <QrCode size={17} color="#4ADE80" />
-              <Text className="text-sm font-extrabold text-emerald-200">
-                {t.friendDuel.hostNewPartyCta}
               </Text>
             </Pressable>
           </View>
@@ -883,12 +918,14 @@ export default function FriendDuelScreen() {
             players={players}
             me={me}
             isHost={isHost}
+            isHostDisconnected={isHostDisconnected}
             canStartDuel={canStartDuel}
             isBusy={isBusy}
             errorMessage={errorMessage}
             isDesktop={isDesktop}
             scale={scale}
             onStartDuel={() => void startDuel()}
+            onClaimHost={() => void claimHost()}
             onKickPlayer={(playerId) => void kickPlayer(playerId)}
             onUpdateNickname={updateNickname}
             onAddBot={() => void addBot()}
@@ -929,12 +966,15 @@ export default function FriendDuelScreen() {
             rankedPlayers={rankedPlayers}
             me={me}
             isHost={isHost}
+            isHostDisconnected={isHostDisconnected}
             allPlayersFinished={allPlayersFinished}
             finishedCount={finishedCount}
             isBusy={isBusy}
             isSubmittingFinish={isSubmittingFinish}
             errorMessage={errorMessage}
             onPlayNewGame={() => void startNewGame()}
+            onReturnToLobby={() => void returnToLobby()}
+            onClaimHost={() => void claimHost()}
             onFinalizeNow={() => void finalizeNow()}
             onLeaveToHome={() => void handleBackHome()}
           />

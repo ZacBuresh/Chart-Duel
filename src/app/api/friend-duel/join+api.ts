@@ -13,6 +13,10 @@ const JOIN_ERROR_MESSAGES: Record<string, { status: number; message: string }> =
   room_not_found: { status: 404, message: 'Party code not found. Double-check the code or QR.' },
   room_expired: { status: 410, message: 'This party room has expired. Ask the host to start a new one.' },
   already_started: { status: 409, message: 'This duel has already started.' },
+  round_finished: {
+    status: 409,
+    message: 'This round just finished — wait for the host to return to the lobby.',
+  },
   room_full: { status: 409, message: 'This party lobby is full.' },
 };
 

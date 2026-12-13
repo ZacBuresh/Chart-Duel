@@ -83,14 +83,6 @@ export function buildPartyInviteUrl(code: string): string {
   return `https://chartduelgame.com/friend-duel?code=${encodeURIComponent(cleanCode)}`;
 }
 
-export function formatRoomCodeDisplay(code: string): string {
-  const clean = code.trim().toUpperCase();
-  if (clean.length === 6) {
-    return `${clean.slice(0, 3)} ${clean.slice(3)}`;
-  }
-  return clean;
-}
-
 /**
  * Ranks all active party members by:
  * 1. Finished before still-playing (while match is wrapping up)
@@ -181,16 +173,20 @@ export async function joinFriendDuelRoom(params: {
 
 export async function fetchFriendDuelRoom(
   code: string,
-  options?: { lite?: boolean }
+  options?: { lite?: boolean; clientId?: string }
 ): Promise<FriendDuelRoomSnapshot> {
   const liteParam = options?.lite ? '&lite=1' : '';
-  const response = await fetch(`/api/friend-duel/room?code=${encodeURIComponent(code)}${liteParam}`);
+  const clientParam = options?.clientId ? `&clientId=${encodeURIComponent(options.clientId)}` : '';
+  const response = await fetch(
+    `/api/friend-duel/room?code=${encodeURIComponent(code)}${liteParam}${clientParam}`
+  );
   return parseApiResponse<FriendDuelRoomSnapshot>(response);
 }
 
 export async function startFriendDuelRoom(params: {
   code: string;
-  hostSecret: string;
+  hostSecret?: string | null;
+  clientId?: string;
 }): Promise<FriendDuelRoomSnapshot> {
   const response = await fetch('/api/friend-duel/start', {
     method: 'POST',
@@ -232,6 +228,34 @@ export async function sendFriendDuelProgress(params: {
   }
 }
 
+export async function sendFriendDuelHeartbeat(params: {
+  code: string;
+  clientId: string;
+  hostSecret?: string | null;
+}): Promise<void> {
+  try {
+    await fetch('/api/friend-duel/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'heartbeat', ...params }),
+    });
+  } catch {
+    // Non-blocking heartbeat
+  }
+}
+
+export async function claimFriendDuelHost(params: {
+  code: string;
+  clientId: string;
+}): Promise<FriendDuelRoomSnapshot> {
+  const response = await fetch('/api/friend-duel/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'claim_host', ...params }),
+  });
+  return parseApiResponse<FriendDuelRoomSnapshot>(response);
+}
+
 export async function leaveFriendDuelRoom(params: {
   code: string;
   clientId: string;
@@ -252,7 +276,8 @@ export async function leaveFriendDuelRoom(params: {
 
 export async function kickFriendDuelPlayer(params: {
   code: string;
-  hostSecret: string;
+  hostSecret?: string | null;
+  clientId?: string;
   targetPlayerId: string;
 }): Promise<FriendDuelRoomSnapshot> {
   const response = await fetch('/api/friend-duel/action', {
@@ -265,7 +290,8 @@ export async function kickFriendDuelPlayer(params: {
 
 export async function addFriendDuelBot(params: {
   code: string;
-  hostSecret: string;
+  hostSecret?: string | null;
+  clientId?: string;
   difficulty?: FriendDuelBotDifficulty;
 }): Promise<FriendDuelRoomSnapshot> {
   const response = await fetch('/api/friend-duel/action', {
@@ -278,7 +304,8 @@ export async function addFriendDuelBot(params: {
 
 export async function setFriendDuelBotDifficulty(params: {
   code: string;
-  hostSecret: string;
+  hostSecret?: string | null;
+  clientId?: string;
   targetPlayerId: string;
   difficulty: FriendDuelBotDifficulty;
 }): Promise<FriendDuelRoomSnapshot> {
@@ -292,7 +319,8 @@ export async function setFriendDuelBotDifficulty(params: {
 
 export async function finalizeFriendDuelRoom(params: {
   code: string;
-  hostSecret: string;
+  hostSecret?: string | null;
+  clientId?: string;
 }): Promise<FriendDuelRoomSnapshot> {
   const response = await fetch('/api/friend-duel/action', {
     method: 'POST',
@@ -302,9 +330,23 @@ export async function finalizeFriendDuelRoom(params: {
   return parseApiResponse<FriendDuelRoomSnapshot>(response);
 }
 
+export async function returnFriendDuelToLobby(params: {
+  code: string;
+  hostSecret?: string | null;
+  clientId?: string;
+}): Promise<FriendDuelRoomSnapshot> {
+  const response = await fetch('/api/friend-duel/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'return_to_lobby', ...params }),
+  });
+  return parseApiResponse<FriendDuelRoomSnapshot>(response);
+}
+
 export async function startNewFriendDuelGame(params: {
   code: string;
-  hostSecret: string;
+  hostSecret?: string | null;
+  clientId?: string;
 }): Promise<FriendDuelRoomSnapshot> {
   const response = await fetch('/api/friend-duel/action', {
     method: 'POST',
@@ -321,7 +363,8 @@ export interface FriendDuelChannelHandle {
 
 export function subscribeToFriendDuelChannel(
   code: string,
-  onEvent: (payload: FriendDuelBroadcastPayload) => void
+  onEvent: (payload: FriendDuelBroadcastPayload) => void,
+  onSubscribed?: () => void
 ): FriendDuelChannelHandle | null {
   if (!supabase) return null;
 
@@ -334,13 +377,33 @@ export function subscribeToFriendDuelChannel(
     },
   });
 
+  let isSubscribed = false;
+  const queuedPayloads: FriendDuelBroadcastPayload[] = [];
+
+  const sendNow = (fullPayload: FriendDuelBroadcastPayload) => {
+    void channel.send({
+      type: 'broadcast',
+      event: 'party_event',
+      payload: fullPayload,
+    });
+  };
+
   channel
     .on('broadcast', { event: 'party_event' }, ({ payload }) => {
       if (payload && typeof payload === 'object' && typeof (payload as { type?: unknown }).type === 'string') {
         onEvent(payload as FriendDuelBroadcastPayload);
       }
     })
-    .subscribe();
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        isSubscribed = true;
+        while (queuedPayloads.length > 0) {
+          const next = queuedPayloads.shift();
+          if (next) sendNow(next);
+        }
+        onSubscribed?.();
+      }
+    });
 
   return {
     broadcast: (partial) => {
@@ -348,13 +411,14 @@ export function subscribeToFriendDuelChannel(
         ...partial,
         sentAt: Date.now(),
       };
-      void channel.send({
-        type: 'broadcast',
-        event: 'party_event',
-        payload: fullPayload,
-      });
+      if (isSubscribed) {
+        sendNow(fullPayload);
+      } else {
+        queuedPayloads.push(fullPayload);
+      }
     },
     unsubscribe: () => {
+      queuedPayloads.length = 0;
       if (supabase) {
         void supabase.removeChannel(channel);
       }
