@@ -1,7 +1,11 @@
 // Supabase Edge Function: sync-track-catalog
-// Harvests and refreshes a broad, multi-era, all-genre track catalog into `public.tracks`
-// so Chart Run (Infinite Survival) can serve hundreds of distinct tracks with shrinking
-// popularity deltas and zero repeats per run.
+// Runs daily right before Daily Duel generation (23:55 UTC vs 00:05 UTC) to:
+//   1. Purge any non-English tracks from `public.tracks`
+//   2. Re-score the stalest existing rows in `public.tracks` (rolling refresh by
+//      `last_refreshed_at ASC`) so stored popularity scores never go stale after a
+//      track drops off active playlists
+//   3. Harvest & upsert fresh multi-era, all-genre tracks into `public.tracks` while
+//      preserving existing non-expiring iTunes preview URLs
 //
 // Required Supabase Secrets (optional Spotify enrichment):
 //   SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, CRON_SECRET
@@ -166,6 +170,146 @@ async function lookupSpotify(
   return exact?.tracks?.items?.[0] ?? null;
 }
 
+interface StaleTrackRow {
+  id: string;
+  spotify_id: string;
+  deezer_id: number | null;
+  title: string;
+  artist: string;
+  popularity: number;
+  preview_url: string | null;
+  preview_source: string | null;
+  popularity_source: string | null;
+  last_refreshed_at: string | null;
+}
+
+async function fetchLiveDeezerTrackById(deezerId: number): Promise<DeezerTrackRaw | null> {
+  const data = await fetchJson<DeezerTrackRaw & { error?: unknown }>(
+    `https://api.deezer.com/track/${deezerId}`,
+    undefined,
+    5000
+  );
+  if (!data || data.error || !data.id) return null;
+  return data;
+}
+
+async function searchLiveDeezerTrack(
+  title: string,
+  artist: string
+): Promise<DeezerTrackRaw | null> {
+  const cleanTitle = title.replace(/"/g, '').trim();
+  const cleanArtist = artist.split(',')[0]?.replace(/"/g, '').trim() ?? artist.trim();
+  if (!cleanTitle || !cleanArtist) return null;
+
+  const q = `artist:"${cleanArtist}" track:"${cleanTitle}"`;
+  const res = await fetchJson<{ data?: DeezerTrackRaw[] }>(
+    `https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=3`,
+    undefined,
+    5000
+  );
+  const items = res?.data ?? [];
+  if (items.length === 0) return null;
+
+  const targetTitle = normalizeKey(cleanTitle);
+  const targetArtist = normalizeKey(cleanArtist);
+  const exact = items.find(
+    (item) =>
+      normalizeKey(item.title_short || item.title || '') === targetTitle &&
+      normalizeKey(item.artist?.name || '').includes(targetArtist)
+  );
+  return exact ?? items[0] ?? null;
+}
+
+async function refreshStaleTracks(
+  supabase: ReturnType<typeof createClient>,
+  maxStaleRefreshes: number,
+  staleAfterHours: number
+): Promise<{ checked: number; refreshed: number; unresolved: number }> {
+  if (maxStaleRefreshes <= 0) {
+    return { checked: 0, refreshed: 0, unresolved: 0 };
+  }
+
+  const staleCutoffIso = new Date(Date.now() - staleAfterHours * 60 * 60 * 1000).toISOString();
+  const { data: staleRows, error } = await supabase
+    .from('tracks')
+    .select(
+      'id, spotify_id, deezer_id, title, artist, popularity, preview_url, preview_source, popularity_source, last_refreshed_at'
+    )
+    .lt('last_refreshed_at', staleCutoffIso)
+    .order('last_refreshed_at', { ascending: true })
+    .limit(maxStaleRefreshes);
+
+  if (error || !Array.isArray(staleRows) || staleRows.length === 0) {
+    return { checked: 0, refreshed: 0, unresolved: 0 };
+  }
+
+  let refreshed = 0;
+  let unresolved = 0;
+  const BATCH_CONCURRENCY = 6;
+  const rows = staleRows as StaleTrackRow[];
+
+  for (let i = 0; i < rows.length; i += BATCH_CONCURRENCY) {
+    const chunk = rows.slice(i, i + BATCH_CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (row) => {
+        try {
+          const parsedDeezerId =
+            typeof row.deezer_id === 'number' && row.deezer_id > 0
+              ? row.deezer_id
+              : row.spotify_id.startsWith('dz_') && /^\d+$/.test(row.spotify_id.slice(3))
+                ? Number(row.spotify_id.slice(3))
+                : null;
+
+          let dzTrack: DeezerTrackRaw | null = null;
+          if (parsedDeezerId) {
+            dzTrack = await fetchLiveDeezerTrackById(parsedDeezerId);
+          }
+          if (!dzTrack) {
+            dzTrack = await searchLiveDeezerTrack(row.title, row.artist);
+          }
+
+          const freshPop = dzTrack ? calibrateDeezerRank(dzTrack.rank ?? 0) : 0;
+          if (!dzTrack || freshPop < 1) {
+            unresolved += 1;
+            return;
+          }
+
+          const updatePayload: Record<string, unknown> = {
+            popularity: freshPop,
+            deezer_id: dzTrack.id,
+            last_refreshed_at: new Date().toISOString(),
+          };
+
+          // Preserve non-expiring iTunes preview URLs; only update preview when missing or Deezer-sourced
+          if (row.preview_source !== 'itunes' && dzTrack.preview) {
+            updatePayload.preview_url = dzTrack.preview;
+            updatePayload.preview_source = 'deezer';
+          }
+
+          const { error: updateErr } = await supabase
+            .from('tracks')
+            .update(updatePayload)
+            .eq('id', row.id);
+
+          if (!updateErr) {
+            refreshed += 1;
+          } else {
+            unresolved += 1;
+          }
+        } catch {
+          unresolved += 1;
+        }
+      })
+    );
+
+    if (i + BATCH_CONCURRENCY < rows.length) {
+      await sleep(120);
+    }
+  }
+
+  return { checked: rows.length, refreshed, unresolved };
+}
+
 function shuffleInPlace<T>(arr: T[]): T[] {
   for (let i = arr.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -190,11 +334,24 @@ Deno.serve(async (req) => {
   }
 
   let maxNewTracks = 120;
+  let maxStaleRefreshes = 100;
+  let staleAfterHours = 48;
   let purgeNonEnglish = true;
   try {
-    const body = (await req.json()) as { maxNewTracks?: number; purgeNonEnglish?: boolean };
-    if (typeof body?.maxNewTracks === 'number' && body.maxNewTracks > 0) {
+    const body = (await req.json()) as {
+      maxNewTracks?: number;
+      maxStaleRefreshes?: number;
+      staleAfterHours?: number;
+      purgeNonEnglish?: boolean;
+    };
+    if (typeof body?.maxNewTracks === 'number' && body.maxNewTracks >= 0) {
       maxNewTracks = Math.min(300, Math.floor(body.maxNewTracks));
+    }
+    if (typeof body?.maxStaleRefreshes === 'number' && body.maxStaleRefreshes >= 0) {
+      maxStaleRefreshes = Math.min(250, Math.floor(body.maxStaleRefreshes));
+    }
+    if (typeof body?.staleAfterHours === 'number' && body.staleAfterHours >= 0) {
+      staleAfterHours = Math.min(24 * 30, Math.floor(body.staleAfterHours));
     }
     if (typeof body?.purgeNonEnglish === 'boolean') {
       purgeNonEnglish = body.purgeNonEnglish;
@@ -235,6 +392,10 @@ Deno.serve(async (req) => {
       }
     }
   }
+
+  // 0.5 Rolling staleness refresh: re-score the oldest existing rows in public.tracks
+  // so tracks that left active playlists stay accurate over time.
+  const staleStats = await refreshStaleTracks(supabase, maxStaleRefreshes, staleAfterHours);
 
   const spotifyClientId = Deno.env.get('SPOTIFY_CLIENT_ID')?.trim();
   const spotifyClientSecret = Deno.env.get('SPOTIFY_CLIENT_SECRET')?.trim();
@@ -381,6 +542,33 @@ Deno.serve(async (req) => {
   }
 
   if (rowsToUpsert.length > 0) {
+    // Preserve non-expiring iTunes previews already stored for any overlapping spotify_ids
+    const upsertIds = rowsToUpsert.map((row) => String(row.spotify_id));
+    const { data: existingPreviews } = await supabase
+      .from('tracks')
+      .select('spotify_id, preview_url, preview_source')
+      .in('spotify_id', upsertIds);
+
+    if (Array.isArray(existingPreviews) && existingPreviews.length > 0) {
+      const itunesPreviewBySpotifyId = new Map<string, string>();
+      for (const existing of existingPreviews) {
+        if (
+          existing.preview_source === 'itunes' &&
+          typeof existing.preview_url === 'string' &&
+          existing.preview_url.length > 0
+        ) {
+          itunesPreviewBySpotifyId.set(String(existing.spotify_id), existing.preview_url);
+        }
+      }
+      for (const row of rowsToUpsert) {
+        const preservedItunesUrl = itunesPreviewBySpotifyId.get(String(row.spotify_id));
+        if (preservedItunesUrl) {
+          row.preview_url = preservedItunesUrl;
+          row.preview_source = 'itunes';
+        }
+      }
+    }
+
     const { error } = await supabase
       .from('tracks')
       .upsert(rowsToUpsert, { onConflict: 'spotify_id' });
@@ -393,6 +581,9 @@ Deno.serve(async (req) => {
     JSON.stringify({
       ok: true,
       purged: purgedCount,
+      staleChecked: staleStats.checked,
+      staleRefreshed: staleStats.refreshed,
+      staleUnresolved: staleStats.unresolved,
       harvested: deduped.size,
       upserted: rowsToUpsert.length,
     }),

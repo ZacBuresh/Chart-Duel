@@ -962,6 +962,37 @@ Deno.serve(async (req) => {
           errors.push(`${key}: upsert failed (${error.message})`);
         } else {
           generated.push(key);
+
+          // Best-effort upsert of freshly enriched daily tracks into public.tracks
+          // so Chart Run immediately benefits from today's Spotify + iTunes tracks.
+          try {
+            const refreshedAt = new Date().toISOString();
+            const categories = cat.id === 'general' ? ['general'] : ['general', cat.id];
+            const trackRows = ordered.map((track) => ({
+              spotify_id: track.spotify_id,
+              deezer_id: track.deezer_id ?? null,
+              title: track.title,
+              artist: track.artist,
+              album_art_url: track.album_art_url,
+              popularity: track.popularity,
+              album_name: track.album_name ?? null,
+              release_year: track.release_year ?? null,
+              duration_ms: track.duration_ms ?? null,
+              explicit: Boolean(track.explicit),
+              preview_url: track.preview_url ?? null,
+              preview_source: track.preview_source ?? null,
+              spotify_url: track.spotify_url ?? null,
+              isrc: track.isrc ?? null,
+              popularity_source: track.popularity_source ?? 'hybrid',
+              categories,
+              last_refreshed_at: refreshedAt,
+            }));
+            if (trackRows.length > 0) {
+              await supabase.from('tracks').upsert(trackRows, { onConflict: 'spotify_id' });
+            }
+          } catch {
+            // Non-blocking catalog enrichment
+          }
         }
       }
     }

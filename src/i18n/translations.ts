@@ -1,7 +1,11 @@
 import type { FeedbackTopic } from '../../services/monitoring';
 import type { RankGrade } from '../../services/scoring';
 import type { AppLanguage } from '../../services/storage';
-import type { ChartRunDifficultyTierId, DuelCategory } from '../../services/types';
+import type {
+  ChartRunDifficultyTierId,
+  DuelCategory,
+  FriendDuelBotDifficulty,
+} from '../../services/types';
 
 export type { AppLanguage };
 
@@ -87,6 +91,10 @@ export interface TranslationDictionary {
     comingSoon: string;
     qrModeTitle: string;
     qrModeDescription: string;
+    friendDuelBadge: string;
+    friendDuelPlayersBadge: string;
+    friendDuelHostCta: string;
+    friendDuelJoinCta: string;
     infiniteModeTitle: string;
     infiniteModeDescription: string;
     infiniteBadge: string;
@@ -355,6 +363,88 @@ export interface TranslationDictionary {
     contactButton: string;
     lastUpdated: string;
   };
+  friendDuel: {
+    screenTitle: string;
+    screenSubtitle: (maxPlayers: number, matchups: number) => string;
+    defaultHostName: string;
+    leaveButton: string;
+    leavePartyA11y: string;
+    creatingPartyTitle: string;
+    loadingPartyTitle: string;
+    loadingPartySubtitle: string;
+    joinHostPartyTitle: (hostName: string) => string;
+    joinOrHostTitle: string;
+    previewLobbySubtitle: (current: number, max: number) => string;
+    joinCodeSubtitle: string;
+    kickedNotice: string;
+    roomCodeLabel: string;
+    yourNicknameLabel: string;
+    nicknamePlaceholder: string;
+    joinLobbyCta: string;
+    orDivider: string;
+    hostNewPartyCta: string;
+    scanToJoinBadge: string;
+    matchupsRuleBadge: (count: number) => string;
+    scanInstructions: string;
+    copyInviteLink: string;
+    linkCopied: string;
+    copyInviteA11y: string;
+    lobbyMembersTitle: string;
+    playerCountLabel: (current: number, max: number) => string;
+    saveButton: string;
+    saveNameA11y: string;
+    cancelEditA11y: string;
+    hostBadge: string;
+    youBadge: string;
+    editNameA11y: string;
+    kickPlayerA11y: (name: string) => string;
+    addBotCta: string;
+    botDifficultyLabel: string;
+    editBotDifficultyA11y: (name: string) => string;
+    botDifficulties: Record<FriendDuelBotDifficulty, string>;
+    waitingForFirstFriend: string;
+    openSlotsHint: (remaining: number) => string;
+    startDuelCta: string;
+    startingDuelLabel: string;
+    readyToStartHint: (playerCount: number, matchups: number) => string;
+    needTwoPlayersHint: (minPlayers: number) => string;
+    waitingForHostStart: (hostName: string) => string;
+    guestReadySubtext: (matchups: number) => string;
+    getReadyTitle: string;
+    activeMatchupHeader: (current: number, total: number) => string;
+    countdownSubtitle: (matchups: number) => string;
+    liveFriendsFinished: (finished: number, total: number) => string;
+    gameRoundBadge: (roundNumber: number) => string;
+    verifyingScoreTitle: string;
+    waitingForFinishersTitle: (remaining: number) => string;
+    currentStandingLine: (rank: number, total: number, formattedScore: string) => string;
+    youWonBanner: string;
+    tiedFirstBanner: string;
+    winnerSubline: (rank: number, total: number, formattedScore: string) => string;
+    youLostBanner: string;
+    loserSubline: (params: {
+      rank: number;
+      totalPlayers: number;
+      pointsBehind: string;
+      winnerName: string;
+    }) => string;
+    yourRankLabel: string;
+    yourScoreLabel: string;
+    leaderboardTitle: string;
+    finishedCounter: (finished: number, total: number) => string;
+    playingStatus: string;
+    stillPlayingMatchup: (current: number, total: number) => string;
+    correctShort: string;
+    winnerTag: string;
+    ptsSuffix: string;
+    finalizeNowCta: string;
+    playNewGameCta: string;
+    startingNewGameLabel: string;
+    waitingForHostNewGame: (hostName: string) => string;
+    shareStandingsCta: string;
+    standingsCopied: string;
+    shareStandingsText: (params: { roundNumber: number; lines: string }) => string;
+  };
 }
 
 const en: TranslationDictionary = {
@@ -406,9 +496,13 @@ const en: TranslationDictionary = {
     resumeDuelCta: (category) => `Resume ${category} Duel`,
     playDuelCta: (category) => `Play ${category} Duel`,
     comingSoon: 'COMING SOON',
-    qrModeTitle: 'QR Lobby Live Duel',
+    qrModeTitle: 'Friend Duel',
     qrModeDescription:
-      "Scan a friend's room code to face off head-to-head on the exact same live track deck.",
+      'Host a live QR lobby, invite friends on their phones, and battle through 25 matchups. Highest score wins!',
+    friendDuelBadge: 'QR PARTY',
+    friendDuelPlayersBadge: '2–8 Players',
+    friendDuelHostCta: 'Host Party',
+    friendDuelJoinCta: 'Join',
     infiniteModeTitle: 'Chart Run - Infinite Survival',
     infiniteModeDescription:
       'Unlimited all-genre survival with 3 hearts, no timer, and tighter matchups as you climb. Heal a heart every 5 correct guesses.',
@@ -740,6 +834,95 @@ const en: TranslationDictionary = {
     contactButton: 'Send Feedback',
     lastUpdated: 'Last updated: December 2026',
   },
+  friendDuel: {
+    screenTitle: 'Friend Duel',
+    screenSubtitle: (maxPlayers, matchups) => `Up to ${maxPlayers} players • ${matchups} matchups`,
+    defaultHostName: 'Host',
+    leaveButton: 'Leave',
+    leavePartyA11y: 'Leave party and return home',
+    creatingPartyTitle: 'Creating Party Lobby...',
+    loadingPartyTitle: 'Loading Party Lobby...',
+    loadingPartySubtitle: 'Connecting to your live room',
+    joinHostPartyTitle: (hostName) => `Join ${hostName}'s Party`,
+    joinOrHostTitle: 'Join a Friend Duel',
+    previewLobbySubtitle: (current, max) => `${current}/${max} players in lobby • Enter your nickname to join`,
+    joinCodeSubtitle: 'Enter a 6-character party code from your host or scan their QR code.',
+    kickedNotice: 'You were removed from the party lobby by the host.',
+    roomCodeLabel: 'Party Code',
+    yourNicknameLabel: 'Your Nickname',
+    nicknamePlaceholder: 'e.g. Alex',
+    joinLobbyCta: 'Join Lobby',
+    orDivider: 'or',
+    hostNewPartyCta: 'Host New Party',
+    scanToJoinBadge: 'SCAN TO JOIN',
+    matchupsRuleBadge: (count) => `${count} Matchups • 10s`,
+    scanInstructions: 'Friends can scan this QR code with their phone camera to join instantly.',
+    copyInviteLink: 'Copy Link',
+    linkCopied: 'Copied!',
+    copyInviteA11y: 'Copy party invite link',
+    lobbyMembersTitle: 'Lobby Members',
+    playerCountLabel: (current, max) => `${current} / ${max} Players`,
+    saveButton: 'Save',
+    saveNameA11y: 'Save nickname',
+    cancelEditA11y: 'Cancel nickname edit',
+    hostBadge: 'Host',
+    youBadge: 'You',
+    editNameA11y: 'Edit your nickname',
+    kickPlayerA11y: (name) => `Remove ${name} from lobby`,
+    addBotCta: '+ Add Bot',
+    botDifficultyLabel: 'Difficulty',
+    editBotDifficultyA11y: (name) => `Adjust ${name}'s difficulty`,
+    botDifficulties: {
+      easy: 'Easy',
+      medium: 'Medium',
+      hard: 'Hard',
+    },
+    waitingForFirstFriend: 'Waiting for friends to scan the QR code...',
+    openSlotsHint: (remaining) => `${remaining} open spot${remaining === 1 ? '' : 's'} left in this party`,
+    startDuelCta: 'Start Duel',
+    startingDuelLabel: 'Loading 25 Matchups...',
+    readyToStartHint: (playerCount, matchups) =>
+      `All ${playerCount} players will race through ${matchups} fresh matchups.`,
+    needTwoPlayersHint: (minPlayers) =>
+      `Need at least ${minPlayers} players in the lobby to start.`,
+    waitingForHostStart: (hostName) => `Waiting for ${hostName} to start the duel...`,
+    guestReadySubtext: (matchups) => `Get ready for ${matchups} head-to-head matchups (10s each).`,
+    getReadyTitle: 'Duel Starting!',
+    activeMatchupHeader: (current, total) => `Matchup ${current}/${total}`,
+    countdownSubtitle: (matchups) => `${matchups} matchups • 10.0s per matchup • Highest score wins`,
+    liveFriendsFinished: (finished, total) => `${finished}/${total} done`,
+    gameRoundBadge: (roundNumber) => `Friend Duel • Game #${roundNumber}`,
+    verifyingScoreTitle: 'Locking in your score...',
+    waitingForFinishersTitle: (remaining) =>
+      `Waiting for ${remaining} friend${remaining === 1 ? '' : 's'} to finish...`,
+    currentStandingLine: (rank, total, formattedScore) =>
+      `Currently #${rank} of ${total} with ${formattedScore} pts`,
+    youWonBanner: 'YOU WON!',
+    tiedFirstBanner: 'TIED FOR 1ST!',
+    winnerSubline: (rank, total, formattedScore) =>
+      `Placed #${rank} of ${total} players with ${formattedScore} pts`,
+    youLostBanner: 'YOU LOST',
+    loserSubline: ({ rank, totalPlayers, pointsBehind, winnerName }) =>
+      `You ranked #${rank} of ${totalPlayers} • ${pointsBehind} pts behind ${winnerName}`,
+    yourRankLabel: 'Your Rank',
+    yourScoreLabel: 'Your Score',
+    leaderboardTitle: 'Party Standings',
+    finishedCounter: (finished, total) => `${finished}/${total} finished`,
+    playingStatus: 'Playing...',
+    stillPlayingMatchup: (current, total) => `Matchup ${current}/${total}`,
+    correctShort: 'correct',
+    winnerTag: 'Winner',
+    ptsSuffix: 'pts',
+    finalizeNowCta: 'End Wait & Finalize Standings Now',
+    playNewGameCta: 'Play New Game',
+    startingNewGameLabel: 'Loading 25 New Matchups...',
+    waitingForHostNewGame: (hostName) =>
+      `Waiting for ${hostName} to start a new game with 25 fresh matchups...`,
+    shareStandingsCta: 'Share Standings',
+    standingsCopied: 'Copied!',
+    shareStandingsText: ({ roundNumber, lines }) =>
+      `🎵 Chart Duel — Friend Duel (Game #${roundNumber})\n${lines}\nPlay at chartduelgame.com`,
+  },
 };
 
 const es: TranslationDictionary = {
@@ -791,9 +974,13 @@ const es: TranslationDictionary = {
     resumeDuelCta: (category) => `Reanudar duelo ${category}`,
     playDuelCta: (category) => `Jugar duelo ${category}`,
     comingSoon: 'PRÓXIMAMENTE',
-    qrModeTitle: 'Duelo en vivo con sala QR',
+    qrModeTitle: 'Duelo con amigos',
     qrModeDescription:
-      'Escanea el código de sala de un amigo para competir cara a cara con exactamente el mismo mazo en vivo.',
+      'Crea una sala QR en vivo, invita a tus amigos desde sus teléfonos y compitan en 25 duelos. ¡Gana el puntaje más alto!',
+    friendDuelBadge: 'SALA QR',
+    friendDuelPlayersBadge: '2–8 Jugadores',
+    friendDuelHostCta: 'Crear sala',
+    friendDuelJoinCta: 'Unirse',
     infiniteModeTitle: 'Chart Run - Supervivencia Infinita',
     infiniteModeDescription:
       'Supervivencia ilimitada de todos los géneros con 3 corazones, sin reloj y duelos cada vez más cerrados. Recupera 1 corazón cada 5 aciertos.',
@@ -1131,6 +1318,95 @@ const es: TranslationDictionary = {
     contactButton: 'Enviar comentarios',
     lastUpdated: 'Última actualización: diciembre de 2026',
   },
+  friendDuel: {
+    screenTitle: 'Duelo con amigos',
+    screenSubtitle: (maxPlayers, matchups) => `Hasta ${maxPlayers} jugadores • ${matchups} duelos`,
+    defaultHostName: 'Anfitrión',
+    leaveButton: 'Salir',
+    leavePartyA11y: 'Salir de la sala y volver al inicio',
+    creatingPartyTitle: 'Creando sala...',
+    loadingPartyTitle: 'Cargando sala...',
+    loadingPartySubtitle: 'Conectando con tu sala en vivo',
+    joinHostPartyTitle: (hostName) => `Únete a la sala de ${hostName}`,
+    joinOrHostTitle: 'Unirse a un duelo',
+    previewLobbySubtitle: (current, max) => `${current}/${max} jugadores en sala • Ingresa tu apodo`,
+    joinCodeSubtitle: 'Ingresa el código de 6 caracteres del anfitrión o escanea su código QR.',
+    kickedNotice: 'El anfitrión te retiró de la sala.',
+    roomCodeLabel: 'Código de sala',
+    yourNicknameLabel: 'Tu apodo',
+    nicknamePlaceholder: 'ej. Alex',
+    joinLobbyCta: 'Unirse a la sala',
+    orDivider: 'o',
+    hostNewPartyCta: 'Crear nueva sala',
+    scanToJoinBadge: 'ESCANEA PARA UNIRTE',
+    matchupsRuleBadge: (count) => `${count} duelos • 10s`,
+    scanInstructions: 'Tus amigos pueden escanear este QR con la cámara del teléfono para entrar.',
+    copyInviteLink: 'Copiar enlace',
+    linkCopied: '¡Copiado!',
+    copyInviteA11y: 'Copiar enlace de invitación',
+    lobbyMembersTitle: 'Jugadores en sala',
+    playerCountLabel: (current, max) => `${current} / ${max} Jugadores`,
+    saveButton: 'Guardar',
+    saveNameA11y: 'Guardar apodo',
+    cancelEditA11y: 'Cancelar edición',
+    hostBadge: 'Anfitrión',
+    youBadge: 'Tú',
+    editNameA11y: 'Editar tu apodo',
+    kickPlayerA11y: (name) => `Expulsar a ${name} de la sala`,
+    addBotCta: '+ Añadir bot',
+    botDifficultyLabel: 'Dificultad',
+    editBotDifficultyA11y: (name) => `Ajustar la dificultad de ${name}`,
+    botDifficulties: {
+      easy: 'Fácil',
+      medium: 'Medio',
+      hard: 'Difícil',
+    },
+    waitingForFirstFriend: 'Esperando a que tus amigos escaneen el código QR...',
+    openSlotsHint: (remaining) => `Queda${remaining === 1 ? '' : 'n'} ${remaining} lugar${remaining === 1 ? '' : 'es'} libre${remaining === 1 ? '' : 's'}`,
+    startDuelCta: 'Iniciar duelo',
+    startingDuelLabel: 'Cargando 25 duelos...',
+    readyToStartHint: (playerCount, matchups) =>
+      `Los ${playerCount} jugadores competirán en ${matchups} duelos nuevos.`,
+    needTwoPlayersHint: (minPlayers) =>
+      `Se necesitan al menos ${minPlayers} jugadores en la sala para empezar.`,
+    waitingForHostStart: (hostName) => `Esperando a que ${hostName} inicie el duelo...`,
+    guestReadySubtext: (matchups) => `Prepárate para ${matchups} duelos (10s cada uno).`,
+    getReadyTitle: '¡El duelo comienza!',
+    activeMatchupHeader: (current, total) => `Duelo ${current}/${total}`,
+    countdownSubtitle: (matchups) => `${matchups} duelos • 10,0s por duelo • Gana el puntaje más alto`,
+    liveFriendsFinished: (finished, total) => `${finished}/${total} listos`,
+    gameRoundBadge: (roundNumber) => `Duelo con amigos • Partida #${roundNumber}`,
+    verifyingScoreTitle: 'Verificando tu puntaje...',
+    waitingForFinishersTitle: (remaining) =>
+      `Esperando a ${remaining} amigo${remaining === 1 ? '' : 's'} más...`,
+    currentStandingLine: (rank, total, formattedScore) =>
+      `Posición actual #${rank} de ${total} con ${formattedScore} pts`,
+    youWonBanner: '¡GANASTE!',
+    tiedFirstBanner: '¡EMPATE EN 1.º!',
+    winnerSubline: (rank, total, formattedScore) =>
+      `Quedaste #${rank} de ${total} jugadores con ${formattedScore} pts`,
+    youLostBanner: 'PERDISTE',
+    loserSubline: ({ rank, totalPlayers, pointsBehind, winnerName }) =>
+      `Quedaste #${rank} de ${totalPlayers} • a ${pointsBehind} pts de ${winnerName}`,
+    yourRankLabel: 'Tu puesto',
+    yourScoreLabel: 'Tu puntaje',
+    leaderboardTitle: 'Clasificación',
+    finishedCounter: (finished, total) => `${finished}/${total} terminaron`,
+    playingStatus: 'Jugando...',
+    stillPlayingMatchup: (current, total) => `Duelo ${current}/${total}`,
+    correctShort: 'aciertos',
+    winnerTag: 'Ganador',
+    ptsSuffix: 'pts',
+    finalizeNowCta: 'Finalizar espera y cerrar resultados',
+    playNewGameCta: 'Jugar nueva partida',
+    startingNewGameLabel: 'Cargando 25 duelos nuevos...',
+    waitingForHostNewGame: (hostName) =>
+      `Esperando a que ${hostName} inicie una nueva partida con 25 canciones nuevas...`,
+    shareStandingsCta: 'Compartir tabla',
+    standingsCopied: '¡Copiado!',
+    shareStandingsText: ({ roundNumber, lines }) =>
+      `🎵 Chart Duel — Duelo con amigos (Partida #${roundNumber})\n${lines}\nJuega en chartduelgame.com`,
+  },
 };
 
 const fr: TranslationDictionary = {
@@ -1182,9 +1458,13 @@ const fr: TranslationDictionary = {
     resumeDuelCta: (category) => `Reprendre le duel ${category}`,
     playDuelCta: (category) => `Jouer au duel ${category}`,
     comingSoon: 'BIENTÔT',
-    qrModeTitle: 'Duel en direct via salon QR',
+    qrModeTitle: 'Duel entre amis',
     qrModeDescription:
-      "Scannez le code d'un ami pour vous affronter en tête-à-tête sur exactement la même série de titres.",
+      "Créez un salon QR en direct, invitez vos amis sur leur téléphone et affrontez-vous sur 25 manches. Le meilleur score l'emporte !",
+    friendDuelBadge: 'SALON QR',
+    friendDuelPlayersBadge: '2–8 Joueurs',
+    friendDuelHostCta: 'Créer un salon',
+    friendDuelJoinCta: 'Rejoindre',
     infiniteModeTitle: 'Chart Run - Survie Infinie',
     infiniteModeDescription:
       'Survie illimitée tous genres avec 3 cœurs, sans chrono et des écarts de plus en plus serrés. Gagnez 1 cœur toutes les 5 bonnes réponses.',
@@ -1522,6 +1802,95 @@ const fr: TranslationDictionary = {
       "Une question sur la confidentialité, un souci de chanson ou un message pour le créateur ? Utilisez le formulaire d'avis intégré à tout moment.",
     contactButton: 'Envoyer un avis',
     lastUpdated: 'Dernière mise à jour : décembre 2026',
+  },
+  friendDuel: {
+    screenTitle: 'Duel entre amis',
+    screenSubtitle: (maxPlayers, matchups) => `Jusqu'à ${maxPlayers} joueurs • ${matchups} manches`,
+    defaultHostName: 'Hôte',
+    leaveButton: 'Quitter',
+    leavePartyA11y: "Quitter le salon et retourner à l'accueil",
+    creatingPartyTitle: 'Création du salon...',
+    loadingPartyTitle: 'Chargement du salon...',
+    loadingPartySubtitle: 'Connexion à votre salon en direct',
+    joinHostPartyTitle: (hostName) => `Rejoindre le salon de ${hostName}`,
+    joinOrHostTitle: 'Rejoindre un duel',
+    previewLobbySubtitle: (current, max) => `${current}/${max} joueurs dans le salon • Entrez votre pseudo`,
+    joinCodeSubtitle: "Saisissez le code à 6 caractères de l'hôte ou scannez son QR code.",
+    kickedNotice: "Vous avez été retiré du salon par l'hôte.",
+    roomCodeLabel: 'Code du salon',
+    yourNicknameLabel: 'Votre pseudo',
+    nicknamePlaceholder: 'ex. Alex',
+    joinLobbyCta: 'Rejoindre le salon',
+    orDivider: 'ou',
+    hostNewPartyCta: 'Créer un nouveau salon',
+    scanToJoinBadge: 'SCANNEZ POUR REJOINDRE',
+    matchupsRuleBadge: (count) => `${count} manches • 10s`,
+    scanInstructions: 'Vos amis peuvent scanner ce QR code avec la caméra de leur téléphone.',
+    copyInviteLink: 'Copier le lien',
+    linkCopied: 'Copié !',
+    copyInviteA11y: "Copier le lien d'invitation",
+    lobbyMembersTitle: 'Joueurs du salon',
+    playerCountLabel: (current, max) => `${current} / ${max} Joueurs`,
+    saveButton: 'Valider',
+    saveNameA11y: 'Enregistrer le pseudo',
+    cancelEditA11y: 'Annuler la modification',
+    hostBadge: 'Hôte',
+    youBadge: 'Vous',
+    editNameA11y: 'Modifier votre pseudo',
+    kickPlayerA11y: (name) => `Retirer ${name} du salon`,
+    addBotCta: '+ Ajouter un bot',
+    botDifficultyLabel: 'Difficulté',
+    editBotDifficultyA11y: (name) => `Ajuster la difficulté de ${name}`,
+    botDifficulties: {
+      easy: 'Facile',
+      medium: 'Moyen',
+      hard: 'Difficile',
+    },
+    waitingForFirstFriend: 'En attente des amis scannant le QR code...',
+    openSlotsHint: (remaining) => `${remaining} place${remaining === 1 ? '' : 's'} disponible${remaining === 1 ? '' : 's'}`,
+    startDuelCta: 'Lancer le duel',
+    startingDuelLabel: 'Chargement des 25 manches...',
+    readyToStartHint: (playerCount, matchups) =>
+      `Les ${playerCount} joueurs vont s'affronter sur ${matchups} nouvelles manches.`,
+    needTwoPlayersHint: (minPlayers) =>
+      `Il faut au moins ${minPlayers} joueurs dans le salon pour commencer.`,
+    waitingForHostStart: (hostName) => `En attente que ${hostName} lance le duel...`,
+    guestReadySubtext: (matchups) => `Préparez-vous pour ${matchups} manches (10s par carte).`,
+    getReadyTitle: 'Le duel commence !',
+    activeMatchupHeader: (current, total) => `Manche ${current}/${total}`,
+    countdownSubtitle: (matchups) => `${matchups} manches • 10,0s par manche • Le meilleur score gagne`,
+    liveFriendsFinished: (finished, total) => `${finished}/${total} terminés`,
+    gameRoundBadge: (roundNumber) => `Duel entre amis • Partie #${roundNumber}`,
+    verifyingScoreTitle: 'Validation de votre score...',
+    waitingForFinishersTitle: (remaining) =>
+      `En attente de ${remaining} joueur${remaining === 1 ? '' : 's'}...`,
+    currentStandingLine: (rank, total, formattedScore) =>
+      `Actuellement #${rank} sur ${total} avec ${formattedScore} pts`,
+    youWonBanner: 'VICTOIRE !',
+    tiedFirstBanner: '1ER EX ÆQUO !',
+    winnerSubline: (rank, total, formattedScore) =>
+      `Classé #${rank} sur ${total} joueurs avec ${formattedScore} pts`,
+    youLostBanner: 'DÉFAITE',
+    loserSubline: ({ rank, totalPlayers, pointsBehind, winnerName }) =>
+      `Vous êtes #${rank} sur ${totalPlayers} • ${pointsBehind} pts derrière ${winnerName}`,
+    yourRankLabel: 'Votre rang',
+    yourScoreLabel: 'Votre score',
+    leaderboardTitle: 'Classement',
+    finishedCounter: (finished, total) => `${finished}/${total} terminés`,
+    playingStatus: 'En cours...',
+    stillPlayingMatchup: (current, total) => `Manche ${current}/${total}`,
+    correctShort: 'bonnes réponses',
+    winnerTag: 'Gagnant',
+    ptsSuffix: 'pts',
+    finalizeNowCta: 'Clôturer le classement maintenant',
+    playNewGameCta: 'Nouvelle partie',
+    startingNewGameLabel: 'Chargement de 25 nouvelles manches...',
+    waitingForHostNewGame: (hostName) =>
+      `En attente que ${hostName} lance une nouvelle partie avec 25 nouveaux titres...`,
+    shareStandingsCta: 'Partager le classement',
+    standingsCopied: 'Copié !',
+    shareStandingsText: ({ roundNumber, lines }) =>
+      `🎵 Chart Duel — Duel entre amis (Partie #${roundNumber})\n${lines}\nJouez sur chartduelgame.com`,
   },
 };
 

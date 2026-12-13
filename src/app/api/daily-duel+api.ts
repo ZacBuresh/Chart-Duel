@@ -270,15 +270,18 @@ export async function GET(request: Request): Promise<Response> {
             });
           }
 
-          // Best-effort upsert of enriched tracks into public.tracks to grow the Chart Run pool
+          // Best-effort upsert of enriched tracks into public.tracks to grow & freshen the Chart Run pool
           try {
             const uniqueTracks = new Map<string, Track>();
             for (const m of generated.clash.matchups) {
               uniqueTracks.set(m.track_a.spotify_id, m.track_a);
               uniqueTracks.set(m.track_b.spotify_id, m.track_b);
             }
-            const trackRows = Array.from(uniqueTracks.values()).map((track) => ({
+            const refreshedAt = new Date().toISOString();
+            const categories = category === 'general' ? ['general'] : ['general', category];
+            const extendedTrackRows = Array.from(uniqueTracks.values()).map((track) => ({
               spotify_id: track.spotify_id,
+              deezer_id: track.deezer_id ?? null,
               title: track.title,
               artist: track.artist,
               album_art_url: track.album_art_url,
@@ -288,12 +291,26 @@ export async function GET(request: Request): Promise<Response> {
               duration_ms: track.duration_ms ?? null,
               explicit: Boolean(track.explicit),
               preview_url: track.preview_url ?? null,
+              preview_source: track.preview_source ?? null,
               spotify_url: track.spotify_url ?? null,
               isrc: track.isrc ?? null,
               popularity_source: track.popularity_source ?? 'hybrid',
+              categories,
+              last_refreshed_at: refreshedAt,
             }));
-            if (trackRows.length > 0) {
-              await adminSupabase.from('tracks').upsert(trackRows, { onConflict: 'spotify_id' });
+            if (extendedTrackRows.length > 0) {
+              const { error: extendedErr } = await adminSupabase
+                .from('tracks')
+                .upsert(extendedTrackRows, { onConflict: 'spotify_id' });
+              if (extendedErr) {
+                const coreTrackRows = extendedTrackRows.map(
+                  ({ deezer_id: _d, preview_source: _p, categories: _c, last_refreshed_at: _l, ...core }) =>
+                    core
+                );
+                await adminSupabase
+                  .from('tracks')
+                  .upsert(coreTrackRows, { onConflict: 'spotify_id' });
+              }
             }
           } catch {
             // Non-blocking catalog enrichment

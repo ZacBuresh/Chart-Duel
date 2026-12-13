@@ -27,6 +27,7 @@ interface CatalogCacheEntry {
 }
 
 const CATALOG_CACHE_TTL_MS = 12 * 60 * 1000; // 12 minutes
+const MAX_TRACK_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days freshness window
 const MIN_HEALTHY_POOL_SIZE = 180;
 const MAX_BATCH_SIZE = 20;
 const MAX_EXCLUDE_IDS = 500;
@@ -62,6 +63,7 @@ interface SupabaseTrackRow {
   spotify_url?: string | null;
   isrc?: string | null;
   popularity_source?: PopularitySource | null;
+  last_refreshed_at?: string | null;
 }
 
 function rowToTrack(row: SupabaseTrackRow): Track | null {
@@ -108,37 +110,69 @@ function rowToTrack(row: SupabaseTrackRow): Track | null {
   };
 }
 
-async function fetchSupabaseTrackPool(): Promise<Track[]> {
+interface SupabaseTrackPoolResult {
+  freshTracks: Track[];
+  staleTracks: Track[];
+}
+
+async function fetchSupabaseTrackPool(): Promise<SupabaseTrackPoolResult> {
   const supabase = getServiceSupabase();
-  if (!supabase) return [];
+  if (!supabase) return { freshTracks: [], staleTracks: [] };
 
   try {
-    // Query core columns (compatible both before and after 004_infinite_catalog migration)
-    const { data, error } = await supabase
+    // Prefer extended catalog columns ordered newest-refreshed first (004_infinite_catalog migration)
+    let rows: SupabaseTrackRow[] | null = null;
+    const extended = await supabase
       .from('tracks')
       .select(
-        'id, spotify_id, title, artist, album_art_url, popularity, album_name, release_year, duration_ms, explicit, preview_url, spotify_url, isrc, popularity_source'
+        'id, spotify_id, deezer_id, title, artist, album_art_url, popularity, album_name, release_year, duration_ms, explicit, preview_url, preview_source, spotify_url, isrc, popularity_source, last_refreshed_at'
       )
+      .order('last_refreshed_at', { ascending: false })
       .limit(1000);
 
-    if (error || !Array.isArray(data)) {
-      if (error) {
-        logServerEvent('warn', 'chart_run.supabase_tracks_select_failed', {
-          code: error.code,
-          message: error.message,
-        });
+    if (!extended.error && Array.isArray(extended.data)) {
+      rows = extended.data as SupabaseTrackRow[];
+    } else {
+      // Fallback for databases that have not applied 004_infinite_catalog yet
+      const core = await supabase
+        .from('tracks')
+        .select(
+          'id, spotify_id, title, artist, album_art_url, popularity, album_name, release_year, duration_ms, explicit, preview_url, spotify_url, isrc, popularity_source'
+        )
+        .limit(1000);
+
+      if (core.error || !Array.isArray(core.data)) {
+        if (core.error) {
+          logServerEvent('warn', 'chart_run.supabase_tracks_select_failed', {
+            code: core.error.code,
+            message: core.error.message,
+          });
+        }
+        return { freshTracks: [], staleTracks: [] };
       }
-      return [];
+      rows = core.data as SupabaseTrackRow[];
     }
 
-    const tracks: Track[] = [];
-    for (const row of data as SupabaseTrackRow[]) {
+    const freshnessCutoffMs = Date.now() - MAX_TRACK_AGE_MS;
+    const freshTracks: Track[] = [];
+    const staleTracks: Track[] = [];
+
+    for (const row of rows) {
       const converted = rowToTrack(row);
-      if (converted) tracks.push(converted);
+      if (!converted) continue;
+      if (typeof row.last_refreshed_at === 'string') {
+        const refreshedMs = Date.parse(row.last_refreshed_at);
+        if (Number.isFinite(refreshedMs) && refreshedMs < freshnessCutoffMs) {
+          staleTracks.push(converted);
+          continue;
+        }
+      }
+      freshTracks.push(converted);
     }
-    return tracks;
+
+    return { freshTracks, staleTracks };
   } catch {
-    return [];
+    return { freshTracks: [], staleTracks: [] };
   }
 }
 
@@ -152,11 +186,11 @@ async function loadInfiniteCatalog(seedHint: string): Promise<CatalogCacheEntry>
   }
 
   inFlightCatalogLoad = (async () => {
-    const dbTracks = await fetchSupabaseTrackPool();
+    const { freshTracks, staleTracks } = await fetchSupabaseTrackPool();
 
-    if (dbTracks.length >= MIN_HEALTHY_POOL_SIZE) {
+    if (freshTracks.length >= MIN_HEALTHY_POOL_SIZE) {
       const entry: CatalogCacheEntry = {
-        tracks: dbTracks,
+        tracks: freshTracks,
         source: 'supabase-pool',
         loadedAt: Date.now(),
       };
@@ -171,16 +205,26 @@ async function loadInfiniteCatalog(seedHint: string): Promise<CatalogCacheEntry>
 
     const merged: Track[] = [];
     const seenIds = new Set<string>();
-    for (const track of [...dbTracks, ...liveTracks]) {
+    for (const track of [...freshTracks, ...liveTracks]) {
       if (seenIds.has(track.id)) continue;
       seenIds.add(track.id);
       merged.push(track);
     }
 
+    // Only dip into >30d stale DB rows if live Deezer also failed to yield a healthy pool
+    if (merged.length < MIN_HEALTHY_POOL_SIZE && staleTracks.length > 0) {
+      for (const track of staleTracks) {
+        if (seenIds.has(track.id)) continue;
+        seenIds.add(track.id);
+        merged.push(track);
+      }
+    }
+
+    const usedSupabase = freshTracks.length > 0 || (liveTracks.length === 0 && staleTracks.length > 0);
     const source: ChartRunBatchSource =
-      dbTracks.length > 0 && liveTracks.length > 0
+      usedSupabase && liveTracks.length > 0
         ? 'hybrid-pool'
-        : dbTracks.length > 0
+        : usedSupabase
           ? 'supabase-pool'
           : 'live-deezer';
 

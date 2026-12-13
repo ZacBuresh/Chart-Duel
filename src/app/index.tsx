@@ -11,11 +11,11 @@ import {
   Heart,
   HelpCircle,
   Infinity as InfinityIcon,
-  Lock,
   MessageSquare,
   Play,
   QrCode,
   Trophy,
+  Users,
 } from 'lucide-react-native';
 
 import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
@@ -191,94 +191,180 @@ function ChartRunModeCard({
   );
 }
 
-interface LockedModeCardProps {
+interface FriendDuelModeCardProps {
   badgeLabel: string;
+  playersBadgeLabel: string;
   title: string;
   description: string;
-  icon: 'qr' | 'infinite';
+  hostCtaLabel: string;
+  joinCtaLabel: string;
   desktopScale?: number;
 }
 
-function LockedModeCard({
+function FriendDuelModeCard({
   badgeLabel,
+  playersBadgeLabel,
   title,
   description,
-  icon,
+  hostCtaLabel,
+  joinCtaLabel,
   desktopScale,
-}: LockedModeCardProps) {
+}: FriendDuelModeCardProps) {
   if (typeof desktopScale === 'number') {
-    const iconBoxSize = scalePx(40, desktopScale, 34, 46);
-    const iconSize = scalePx(20, desktopScale, 17, 23);
+    const iconBoxSize = scalePx(42, desktopScale, 36, 50);
+    const iconSize = scalePx(20, desktopScale, 17, 24);
 
     return (
       <View
         style={{
+          flexGrow: 1,
           flexShrink: 0,
-          padding: scalePx(18, desktopScale, 14, 24),
+          flexBasis: 'auto',
+          padding: scalePx(22, desktopScale, 18, 28),
+          gap: scalePx(16, desktopScale, 12, 20),
         }}
-        className="justify-between rounded-3xl border border-[#1E293B] bg-[#111827]/90 opacity-60">
-        <View className="flex-row items-center justify-between gap-3">
-          <View className="flex-row items-center gap-2 rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1">
-            <Lock size={scalePx(13, desktopScale, 11, 14)} color="#94A3B8" />
-            <Text
-              style={{ fontSize: scalePx(11, desktopScale, 10, 13) }}
-              className="font-extrabold uppercase tracking-widest text-slate-300">
-              {badgeLabel}
-            </Text>
+        className="justify-between rounded-3xl border border-cyan-500/45 bg-[#111827]/95 shadow-2xl">
+        <View style={{ gap: scalePx(10, desktopScale, 8, 14) }}>
+          <View className="flex-row flex-wrap items-center justify-between gap-2">
+            <View className="flex-row items-center gap-2 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-3 py-1">
+              <QrCode size={scalePx(14, desktopScale, 12, 16)} color="#67E8F9" />
+              <Text
+                style={{ fontSize: scalePx(12, desktopScale, 11, 13) }}
+                className="font-extrabold uppercase tracking-widest text-cyan-200">
+                {badgeLabel}
+              </Text>
+            </View>
+
+            <View className="flex-row items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1">
+              <Users size={scalePx(13, desktopScale, 12, 15)} color="#4ADE80" />
+              <Text
+                style={{ fontSize: scalePx(12, desktopScale, 11, 14) }}
+                className="font-extrabold text-emerald-200">
+                {playersBadgeLabel}
+              </Text>
+            </View>
           </View>
 
-          <View
-            style={{ height: iconBoxSize, width: iconBoxSize }}
-            className="items-center justify-center rounded-2xl border border-slate-700/80 bg-slate-800/70">
-            {icon === 'qr' ? (
-              <QrCode size={iconSize} color="#94A3B8" />
-            ) : (
-              <InfinityIcon size={iconSize} color="#94A3B8" />
-            )}
+          <View className="flex-row items-start justify-between gap-3">
+            <View className="min-w-0 flex-1">
+              <Text
+                style={{
+                  fontSize: scalePx(21, desktopScale, 18, 25),
+                  lineHeight: scalePx(26, desktopScale, 22, 31),
+                }}
+                className="font-black text-white">
+                {title}
+              </Text>
+              <Text
+                style={{
+                  fontSize: scalePx(14, desktopScale, 13, 16),
+                  lineHeight: scalePx(20, desktopScale, 18, 23),
+                  marginTop: scalePx(6, desktopScale, 4, 8),
+                }}
+                className="text-slate-300">
+                {description}
+              </Text>
+            </View>
+
+            <View
+              style={{ height: iconBoxSize, width: iconBoxSize }}
+              className="shrink-0 items-center justify-center rounded-2xl border border-cyan-400/35 bg-cyan-500/15">
+              <QrCode size={iconSize} color="#67E8F9" />
+            </View>
           </View>
         </View>
 
-        <View style={{ marginTop: scalePx(10, desktopScale, 8, 14) }}>
-          <Text
-            style={{ fontSize: scalePx(19, desktopScale, 16, 22) }}
-            className="font-extrabold text-white">
-            {title}
-          </Text>
-          <Text
-            style={{
-              fontSize: scalePx(14, desktopScale, 12, 16),
-              lineHeight: scalePx(20, desktopScale, 17, 23),
-              marginTop: scalePx(4, desktopScale, 3, 6),
-            }}
-            className="text-slate-400">
-            {description}
-          </Text>
+        <View className="flex-row items-center gap-2.5">
+          <Link href={{ pathname: '/friend-duel', params: { mode: 'host' } }} asChild>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={hostCtaLabel}
+              style={{
+                paddingVertical: scalePx(14, desktopScale, 12, 17),
+                paddingHorizontal: scalePx(18, desktopScale, 14, 22),
+              }}
+              className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border-b-4 border-cyan-700 bg-cyan-400 shadow-lg active:scale-[0.99] hover:bg-cyan-300">
+              <QrCode size={scalePx(17, desktopScale, 15, 20)} color="#042F2E" />
+              <Text
+                style={{ fontSize: scalePx(16, desktopScale, 14, 18) }}
+                className="font-black tracking-wide text-[#042F2E]"
+                numberOfLines={1}>
+                {hostCtaLabel}
+              </Text>
+            </Pressable>
+          </Link>
+
+          <Link href="/friend-duel" asChild>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={joinCtaLabel}
+              style={{
+                paddingVertical: scalePx(14, desktopScale, 12, 17),
+                paddingHorizontal: scalePx(14, desktopScale, 12, 18),
+              }}
+              className="shrink-0 items-center justify-center rounded-2xl border border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25">
+              <Text
+                style={{ fontSize: scalePx(14, desktopScale, 12, 16) }}
+                className="font-extrabold text-cyan-200"
+                numberOfLines={1}>
+                {joinCtaLabel}
+              </Text>
+            </Pressable>
+          </Link>
         </View>
       </View>
     );
   }
 
   return (
-    <View className="rounded-3xl border border-[#1E293B] bg-[#111827] p-5 opacity-50">
-      <View className="mb-3 flex-row items-center justify-between gap-2">
-        <View className="flex-row items-center gap-2 rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1">
-          <Lock size={12} color="#94A3B8" />
-          <Text className="text-[11px] font-extrabold uppercase tracking-widest text-slate-300">
+    <View className="rounded-3xl border border-cyan-500/45 bg-[#111827] p-5 shadow-lg">
+      <View className="mb-3 flex-row flex-wrap items-center justify-between gap-2">
+        <View className="flex-row items-center gap-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-3 py-1">
+          <QrCode size={12} color="#67E8F9" />
+          <Text className="text-[11px] font-extrabold uppercase tracking-widest text-cyan-200">
             {badgeLabel}
           </Text>
         </View>
 
-        <View className="h-9 w-9 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/70">
-          {icon === 'qr' ? (
-            <QrCode size={18} color="#94A3B8" />
-          ) : (
-            <InfinityIcon size={18} color="#94A3B8" />
-          )}
+        <View className="flex-row items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1">
+          <Users size={12} color="#4ADE80" />
+          <Text className="text-xs font-extrabold text-emerald-200">{playersBadgeLabel}</Text>
         </View>
       </View>
 
-      <Text className="text-lg font-extrabold text-white">{title}</Text>
-      <Text className="mt-1 text-sm leading-5 text-slate-400">{description}</Text>
+      <View className="flex-row items-start justify-between gap-3">
+        <View className="min-w-0 flex-1">
+          <Text className="text-xl font-black text-white">{title}</Text>
+          <Text className="mt-1.5 text-sm leading-5 text-slate-300">{description}</Text>
+        </View>
+
+        <View className="h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/35 bg-cyan-500/15">
+          <QrCode size={19} color="#67E8F9" />
+        </View>
+      </View>
+
+      <View className="mt-4 flex-row items-center gap-2.5">
+        <Link href={{ pathname: '/friend-duel', params: { mode: 'host' } }} asChild>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={hostCtaLabel}
+            className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border-b-4 border-cyan-700 bg-cyan-400 py-3.5 shadow-md active:scale-[0.98] hover:bg-cyan-300">
+            <QrCode size={17} color="#042F2E" />
+            <Text className="text-base font-black tracking-wide text-[#042F2E]">
+              {hostCtaLabel}
+            </Text>
+          </Pressable>
+        </Link>
+
+        <Link href="/friend-duel" asChild>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={joinCtaLabel}
+            className="shrink-0 items-center justify-center rounded-2xl border border-cyan-400/35 bg-cyan-500/15 px-4 py-3.5 hover:bg-cyan-500/25">
+            <Text className="text-sm font-extrabold text-cyan-200">{joinCtaLabel}</Text>
+          </Pressable>
+        </Link>
+      </View>
     </View>
   );
 }
@@ -673,11 +759,13 @@ export default function HomeScreen() {
                   desktopScale={scale}
                 />
 
-                <LockedModeCard
-                  icon="qr"
-                  badgeLabel={t.home.comingSoon}
+                <FriendDuelModeCard
+                  badgeLabel={t.home.friendDuelBadge}
+                  playersBadgeLabel={t.home.friendDuelPlayersBadge}
                   title={t.home.qrModeTitle}
                   description={t.home.qrModeDescription}
+                  hostCtaLabel={t.home.friendDuelHostCta}
+                  joinCtaLabel={t.home.friendDuelJoinCta}
                   desktopScale={scale}
                 />
 
@@ -956,12 +1044,14 @@ export default function HomeScreen() {
               playCtaLabel={chartRunCtaLabel}
             />
 
-            {/* Card 3 (Locked): QR Lobby Live Duel */}
-            <LockedModeCard
-              icon="qr"
-              badgeLabel={t.home.comingSoon}
+            {/* Card 3 (Active): Friend Duel - QR Party Mode */}
+            <FriendDuelModeCard
+              badgeLabel={t.home.friendDuelBadge}
+              playersBadgeLabel={t.home.friendDuelPlayersBadge}
               title={t.home.qrModeTitle}
               description={t.home.qrModeDescription}
+              hostCtaLabel={t.home.friendDuelHostCta}
+              joinCtaLabel={t.home.friendDuelJoinCta}
             />
           </View>
 
