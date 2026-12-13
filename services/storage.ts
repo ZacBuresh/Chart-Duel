@@ -1,3 +1,4 @@
+import type { FriendDuelCardSubmission } from './types';
 import { CHART_RUN_MAX_HEARTS, clampCombo, MAX_SCORE } from './scoring';
 import {
   DEFAULT_CATEGORY,
@@ -64,6 +65,9 @@ const FIRST_DUEL_HELP_SEEN_KEY = 'chart_duel_first_duel_help_seen';
 const CHART_RUN_STATS_KEY = 'chart_duel_chart_run_stats';
 const CHART_RUN_RECENT_TRACKS_KEY = 'chart_duel_chart_run_recent_tracks';
 const CHART_RUN_ACTIVE_RUN_KEY = 'chart_duel_chart_run_active';
+const FRIEND_DUEL_NICKNAME_KEY = 'chart_duel_friend_nickname';
+const FRIEND_DUEL_SESSION_KEY = 'chart_duel_friend_session';
+const FRIEND_DUEL_PROGRESS_KEY = 'chart_duel_friend_progress';
 export const CHART_RUN_RECENT_TRACKS_LIMIT = 180;
 export const DEFAULT_AUDIO_VOLUME = 0.5;
 
@@ -765,3 +769,174 @@ export function clearActiveChartRunState(): void {
   chartRunActiveStateMemory = null;
   removeStorageItem(CHART_RUN_ACTIVE_RUN_KEY);
 }
+
+// ============================================================================
+// Friend Duel — Nickname & Active Party Session Persistence
+// ============================================================================
+
+export interface PersistedFriendDuelSession {
+  code: string;
+  hostSecret: string | null;
+  updatedAt: string;
+}
+
+let friendDuelNicknameMemory = '';
+let friendDuelSessionMemory: PersistedFriendDuelSession | null = null;
+
+export function loadFriendDuelNickname(): string {
+  const stored = getStorageItem<unknown>(FRIEND_DUEL_NICKNAME_KEY);
+  if (typeof stored === 'string' && stored.trim().length > 0) {
+    const clean = stored.trim().slice(0, 20);
+    friendDuelNicknameMemory = clean;
+    return clean;
+  }
+  return friendDuelNicknameMemory;
+}
+
+export function saveFriendDuelNickname(name: string): void {
+  const clean = name.trim().slice(0, 20);
+  friendDuelNicknameMemory = clean;
+  if (clean.length > 0) {
+    setStorageItem(FRIEND_DUEL_NICKNAME_KEY, clean);
+  }
+}
+
+export function loadFriendDuelSession(code?: string): PersistedFriendDuelSession | null {
+  const parsed = getStorageItem<Partial<PersistedFriendDuelSession>>(FRIEND_DUEL_SESSION_KEY);
+  const candidate = parsed && typeof parsed === 'object' ? parsed : friendDuelSessionMemory;
+  if (!candidate || typeof candidate.code !== 'string' || !/^[A-Z0-9]{6}$/.test(candidate.code)) {
+    return null;
+  }
+  if (code && candidate.code !== code.trim().toUpperCase()) {
+    return null;
+  }
+  const session: PersistedFriendDuelSession = {
+    code: candidate.code,
+    hostSecret:
+      typeof candidate.hostSecret === 'string' && candidate.hostSecret.length >= 16
+        ? candidate.hostSecret
+        : null,
+    updatedAt:
+      typeof candidate.updatedAt === 'string' ? candidate.updatedAt : new Date().toISOString(),
+  };
+  friendDuelSessionMemory = session;
+  return session;
+}
+
+export function saveFriendDuelSession(session: PersistedFriendDuelSession): void {
+  const normalized: PersistedFriendDuelSession = {
+    code: session.code.trim().toUpperCase(),
+    hostSecret: session.hostSecret,
+    updatedAt: session.updatedAt || new Date().toISOString(),
+  };
+  friendDuelSessionMemory = normalized;
+  setStorageItem(FRIEND_DUEL_SESSION_KEY, normalized);
+}
+
+export function clearFriendDuelSession(): void {
+  friendDuelSessionMemory = null;
+  removeStorageItem(FRIEND_DUEL_SESSION_KEY);
+}
+
+export interface PersistedFriendDuelProgress {
+  code: string;
+  roundNumber: number;
+  currentCardIndex: number;
+  score: number;
+  comboMultiplier: number;
+  results: DuelOutcome[];
+  submissions: FriendDuelCardSubmission[];
+  cardDeadlineMs: number | null;
+  updatedAt: string;
+}
+
+let friendDuelProgressMemory: PersistedFriendDuelProgress | null = null;
+
+export function loadFriendDuelProgress(
+  code: string,
+  roundNumber: number
+): PersistedFriendDuelProgress | null {
+  const normalizedCode = code.trim().toUpperCase();
+  const parsed = getStorageItem<Partial<PersistedFriendDuelProgress>>(FRIEND_DUEL_PROGRESS_KEY);
+  const candidate = parsed && typeof parsed === 'object' ? parsed : friendDuelProgressMemory;
+  if (
+    !candidate ||
+    candidate.code !== normalizedCode ||
+    candidate.roundNumber !== roundNumber ||
+    !Array.isArray(candidate.submissions)
+  ) {
+    return null;
+  }
+
+  const cleanSubmissions: FriendDuelCardSubmission[] = [];
+  for (const item of candidate.submissions) {
+    if (
+      item &&
+      typeof item === 'object' &&
+      typeof item.cardIndex === 'number' &&
+      Number.isInteger(item.cardIndex) &&
+      item.cardIndex >= 0 &&
+      (item.guess === 'UP' || item.guess === 'DOWN' || item.guess === 'TIMEOUT') &&
+      typeof item.remainingMs === 'number' &&
+      Number.isFinite(item.remainingMs)
+    ) {
+      cleanSubmissions.push({
+        cardIndex: item.cardIndex,
+        guess: item.guess,
+        remainingMs: Math.max(0, Math.round(item.remainingMs)),
+      });
+    }
+  }
+
+  const cleanResults: DuelOutcome[] = Array.isArray(candidate.results)
+    ? candidate.results.filter(
+        (r): r is DuelOutcome => r === 'correct' || r === 'wrong' || r === 'timeout'
+      )
+    : [];
+
+  const progress: PersistedFriendDuelProgress = {
+    code: normalizedCode,
+    roundNumber,
+    currentCardIndex:
+      typeof candidate.currentCardIndex === 'number' &&
+      Number.isInteger(candidate.currentCardIndex) &&
+      candidate.currentCardIndex >= 0
+        ? candidate.currentCardIndex
+        : cleanSubmissions.length,
+    score:
+      typeof candidate.score === 'number' && Number.isFinite(candidate.score)
+        ? Math.max(0, Math.min(MAX_SCORE, Math.round(candidate.score)))
+        : 0,
+    comboMultiplier:
+      typeof candidate.comboMultiplier === 'number' && Number.isFinite(candidate.comboMultiplier)
+        ? clampCombo(candidate.comboMultiplier)
+        : 1,
+    results: cleanResults,
+    submissions: cleanSubmissions,
+    cardDeadlineMs:
+      typeof candidate.cardDeadlineMs === 'number' && Number.isFinite(candidate.cardDeadlineMs)
+        ? candidate.cardDeadlineMs
+        : null,
+    updatedAt:
+      typeof candidate.updatedAt === 'string' ? candidate.updatedAt : new Date().toISOString(),
+  };
+
+  friendDuelProgressMemory = progress;
+  return progress;
+}
+
+export function saveFriendDuelProgress(progress: PersistedFriendDuelProgress): void {
+  const normalized: PersistedFriendDuelProgress = {
+    ...progress,
+    code: progress.code.trim().toUpperCase(),
+    updatedAt: progress.updatedAt || new Date().toISOString(),
+  };
+  friendDuelProgressMemory = normalized;
+  setStorageItem(FRIEND_DUEL_PROGRESS_KEY, normalized);
+}
+
+export function clearFriendDuelProgress(): void {
+  friendDuelProgressMemory = null;
+  removeStorageItem(FRIEND_DUEL_PROGRESS_KEY);
+}
+

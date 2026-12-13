@@ -169,3 +169,93 @@ export interface ChartRunBatchResponse {
   source: ChartRunBatchSource;
   poolSize: number;
 }
+
+// ============================================================================
+// Friend Duel — Multiplayer QR Party Mode
+// ============================================================================
+
+export const MIN_FRIEND_DUEL_PLAYERS = 2;
+export const MAX_FRIEND_DUEL_PLAYERS = 8;
+export const MAX_FRIEND_DUEL_BOTS = 7;
+export const FRIEND_DUEL_SONG_COUNT = 26;
+export const FRIEND_DUEL_MATCHUP_COUNT = 25;
+export const FRIEND_DUEL_CODE_LENGTH = 6;
+export const FRIEND_DUEL_COUNTDOWN_MS = 3000;
+export const FRIEND_DUEL_HOST_DISCONNECT_MS = 30_000;
+
+export type FriendDuelBotDifficulty = 'easy' | 'medium' | 'hard';
+export const DEFAULT_BOT_DIFFICULTY: FriendDuelBotDifficulty = 'medium';
+export const FRIEND_DUEL_BOT_DIFFICULTIES: readonly FriendDuelBotDifficulty[] = [
+  'easy',
+  'medium',
+  'hard',
+] as const;
+
+export const FRIEND_DUEL_AVATAR_COLORS = [
+  '#22C55E', // Emerald
+  '#38BDF8', // Sky
+  '#F472B6', // Pink
+  '#F59E0B', // Amber
+  '#A78BFA', // Violet
+  '#FB7185', // Rose
+  '#2DD4BF', // Teal
+  '#FACC15', // Yellow
+] as const;
+
+export type FriendDuelRoomStatus = 'waiting' | 'playing' | 'finished';
+export type FriendDuelPlayerStatus = 'joined' | 'playing' | 'finished' | 'left';
+
+export interface FriendDuelPlayer {
+  id: string;
+  client_id: string;
+  display_name: string;
+  avatar_color: string;
+  is_host: boolean;
+  bot_difficulty: FriendDuelBotDifficulty | null;
+  status: FriendDuelPlayerStatus;
+  current_card_index: number;
+  score: number;
+  correct_count: number;
+  avg_answer_ms: number | null;
+  joined_at: string;
+  finished_at: string | null;
+}
+
+export function isFriendDuelBot(player: Pick<FriendDuelPlayer, 'bot_difficulty' | 'client_id'>): boolean {
+  return (
+    player.bot_difficulty !== null ||
+    player.client_id.startsWith('bot_') ||
+    player.client_id.startsWith('dev_bot_')
+  );
+}
+
+export interface FriendDuelRankedPlayer extends FriendDuelPlayer {
+  rank: number;
+  isWinner: boolean;
+  isTied: boolean;
+}
+
+export interface FriendDuelRoom {
+  id: string;
+  code: string;
+  status: FriendDuelRoomStatus;
+  max_players: number;
+  round_number: number;
+  started_at: string | null;
+  finished_at: string | null;
+  expires_at: string;
+  host_last_seen_at?: string | null;
+  matchups: Matchup[] | null;
+}
+
+export interface FriendDuelRoomSnapshot {
+  room: FriendDuelRoom;
+  players: FriendDuelPlayer[];
+}
+
+export interface FriendDuelCardSubmission {
+  cardIndex: number;
+  guess: Direction | 'TIMEOUT';
+  remainingMs: number;
+}
+
