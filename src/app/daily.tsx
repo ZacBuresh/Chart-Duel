@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -14,7 +14,11 @@ import {
 } from 'lucide-react-native';
 
 import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
-import { HowToPlayModal } from '@/components/chart-duel/how-to-play-modal';
+import {
+  InteractiveTutorial,
+  type TutorialStepDefinition,
+  type TutorialStepId,
+} from '@/components/chart-duel/interactive-tutorial';
 import { TrackCard } from '@/components/chart-duel/track-card';
 import { VolumeControl } from '@/components/chart-duel/volume-control';
 import { VsBoltBadge } from '@/components/chart-duel/vs-bolt-badge';
@@ -62,6 +66,14 @@ export default function DailyDuelScreen() {
   const category = parseDuelCategory(rawCategory);
   const categoryLabel = t.categories[category].label;
 
+  const [firstDuelTutorialState, setFirstDuelTutorialState] = useState<
+    'unchecked' | 'active' | 'dismissed'
+  >('unchecked');
+  const [tutorialStepIndex, setTutorialStepIndex] = useState(0);
+  const trackedTutorialStartRef = useRef(false);
+
+  const shouldPauseTimer = firstDuelTutorialState !== 'dismissed';
+
   const {
     clash,
     matchups,
@@ -83,7 +95,7 @@ export default function DailyDuelScreen() {
     startDuel,
     submitGuess,
     retryLoad,
-  } = useDailyDuel(category);
+  } = useDailyDuel(category, { isTimerPaused: shouldPauseTimer });
 
   const {
     activeTrackId,
@@ -105,51 +117,61 @@ export default function DailyDuelScreen() {
     index: number;
   }>({ category, active: false, index: 0 });
   const [showFeedback, setShowFeedback] = useState(false);
-  const [firstDuelHelpState, setFirstDuelHelpState] = useState<
-    'unchecked' | 'open' | 'dismissed'
-  >('unchecked');
-  const trackedFirstDuelHelpRef = useRef(false);
 
-  const showFirstDuelHelp = firstDuelHelpState === 'open';
+  const anchorCardRef = useRef<ComponentRef<typeof View> | null>(null);
+  const challengerCardRef = useRef<ComponentRef<typeof View> | null>(null);
+  const snippetButtonRef = useRef<ComponentRef<typeof View> | null>(null);
+  const volumeControlRef = useRef<ComponentRef<typeof View> | null>(null);
+  const backButtonRef = useRef<ComponentRef<typeof View> | null>(null);
+  const progressCounterRef = useRef<ComponentRef<typeof View> | null>(null);
+  const scoreComboRef = useRef<ComponentRef<typeof View> | null>(null);
+  const timerBarRef = useRef<ComponentRef<typeof View> | null>(null);
+
   const isCompleted = isHydrated && status === 'completed';
   const isInspectingCards = inspectState.category === category && inspectState.active;
   const inspectIndex = inspectState.category === category ? inspectState.index : 0;
   const showResultsModal = isCompleted && !isInspectingCards;
 
-  // Check once on client mount whether to show the one-time How to Play guide
-  // before the user's very first Daily Duel ever begins.
+  const isTutorialActive =
+    firstDuelTutorialState === 'active' &&
+    isHydrated &&
+    !loadError &&
+    !isCompleted &&
+    status === 'playing' &&
+    currentCardIndex === 0 &&
+    results.length === 0 &&
+    Boolean(currentMatchup);
+
+  // Check once after hydration whether to show the one-time interactive tutorial
+  // on the user's very first Daily Duel.
   useEffect(() => {
-    if (firstDuelHelpState !== 'unchecked') return;
+    if (firstDuelTutorialState !== 'unchecked' || !isHydrated) return;
     let cancelled = false;
-    const shouldShow = shouldShowFirstDuelHelp();
+    const shouldShow =
+      !isCompleted &&
+      results.length === 0 &&
+      currentCardIndex === 0 &&
+      shouldShowFirstDuelHelp();
     queueMicrotask(() => {
       if (cancelled) return;
-      setFirstDuelHelpState(shouldShow ? 'open' : 'dismissed');
+      setFirstDuelTutorialState(shouldShow ? 'active' : 'dismissed');
     });
     return () => {
       cancelled = true;
     };
-  }, [firstDuelHelpState]);
+  }, [currentCardIndex, firstDuelTutorialState, isCompleted, isHydrated, results.length]);
 
-  // Persist the one-time flag as soon as the first-duel guide opens so it only
-  // ever appears once, even if the user leaves before dismissing it.
   useEffect(() => {
-    if (firstDuelHelpState !== 'open') return;
-    markFirstDuelHelpSeen();
-    if (!trackedFirstDuelHelpRef.current) {
-      trackedFirstDuelHelpRef.current = true;
-      trackFeatureUsed('how_to_play_open', {
-        trigger: 'first_daily_duel',
-        category,
-      });
-    }
-  }, [category, firstDuelHelpState]);
+    if (!isTutorialActive || trackedTutorialStartRef.current) return;
+    trackedTutorialStartRef.current = true;
+    trackFeatureUsed('tutorial_start', { category });
+  }, [category, isTutorialActive]);
 
   // Start or resume an unfinished daily duel automatically once hydration completes
-  // and any first-duel onboarding guide has been resolved.
+  // and first-duel onboarding state has been checked.
   useEffect(() => {
     if (
-      firstDuelHelpState === 'dismissed' &&
+      firstDuelTutorialState !== 'unchecked' &&
       isHydrated &&
       status === 'idle' &&
       matchups.length > 0 &&
@@ -157,15 +179,31 @@ export default function DailyDuelScreen() {
     ) {
       startDuel();
     }
-  }, [firstDuelHelpState, isHydrated, loadError, matchups.length, startDuel, status]);
+  }, [firstDuelTutorialState, isHydrated, loadError, matchups.length, startDuel, status]);
 
-  const handleCloseFirstDuelHelp = useCallback(() => {
+  const handleSkipTutorial = useCallback(() => {
     markFirstDuelHelpSeen();
-    setFirstDuelHelpState('dismissed');
-    if (isHydrated && status === 'idle' && matchups.length > 0 && !loadError) {
-      startDuel();
-    }
-  }, [isHydrated, loadError, matchups.length, startDuel, status]);
+    setFirstDuelTutorialState('dismissed');
+    trackFeatureUsed('tutorial_skip', {
+      category,
+      step_index: tutorialStepIndex,
+    });
+  }, [category, tutorialStepIndex]);
+
+  const handleGuess = useCallback(
+    (guess: 'UP' | 'DOWN') => {
+      if (isTutorialActive) {
+        markFirstDuelHelpSeen();
+        setFirstDuelTutorialState('dismissed');
+        trackFeatureUsed('tutorial_complete', {
+          category,
+          guess,
+        });
+      }
+      submitGuess(guess);
+    },
+    [category, isTutorialActive, submitGuess]
+  );
 
   // Proactively refresh any expired Deezer signed preview URLs as soon as the deck loads
   // so tapping Play on iOS Safari executes synchronously inside the tap gesture.
@@ -174,11 +212,11 @@ export default function DailyDuelScreen() {
     prefetchTracks(matchups.flatMap((m) => [m.track_a, m.track_b]));
   }, [isHydrated, matchups, prefetchTracks]);
 
-  // Auto-play the Challenger track's 30s snippet on each active card (when unmuted)
+  // Auto-play the Challenger track's 30s snippet on each active card (when unmuted and not in tutorial)
   useEffect(() => {
     if (!isHydrated) return;
 
-    if (status === 'playing' && currentMatchup?.track_b.preview_url) {
+    if (status === 'playing' && !isTutorialActive && currentMatchup?.track_b.preview_url) {
       playTrack(
         currentMatchup.track_b.id,
         currentMatchup.track_b.preview_url,
@@ -198,6 +236,7 @@ export default function DailyDuelScreen() {
     currentMatchup?.track_b.preview_url,
     currentMatchup?.track_b.title,
     isHydrated,
+    isTutorialActive,
     playTrack,
     showResultsModal,
     status,
@@ -255,14 +294,211 @@ export default function DailyDuelScreen() {
     [activeTrackId, category, isSnippetPlaying, toggleTrack]
   );
 
+  const totalCards = matchups.length || 10;
+  const clampedInspectIndex = Math.max(0, Math.min(inspectIndex, Math.max(0, totalCards - 1)));
+  const displayCardNumber = isCompleted
+    ? clampedInspectIndex + 1
+    : Math.min(currentCardIndex + 1, totalCards);
+  const timerPercent = Math.max(0, Math.min(100, (remainingMs / CARD_DURATION_MS) * 100));
+  const isDangerTime = remainingMs < DANGER_TIME_MS;
+  const isFeedback = status === 'feedback';
+
+  const activeMatchup = isCompleted
+    ? (matchups[clampedInspectIndex] ?? currentMatchup)
+    : currentMatchup;
+
+  const anchorHasSnippet = Boolean(activeMatchup?.track_a.preview_url);
+  const challengerHasSnippet = Boolean(activeMatchup?.track_b.preview_url);
+  const hasAnySnippet = anchorHasSnippet || challengerHasSnippet;
+
+  const getTutorialTargetNode = useCallback(
+    (stepId: TutorialStepId): ComponentRef<typeof View> | null => {
+      switch (stepId) {
+        case 'anchor':
+          return anchorCardRef.current;
+        case 'snippet':
+          return snippetButtonRef.current;
+        case 'volume':
+          return volumeControlRef.current;
+        case 'back':
+          return backButtonRef.current;
+        case 'progress':
+          return progressCounterRef.current;
+        case 'scoreCombo':
+          return scoreComboRef.current;
+        case 'timer':
+          return timerBarRef.current;
+        case 'guess':
+          return challengerCardRef.current;
+        default:
+          return null;
+      }
+    },
+    []
+  );
+
+  const tutorialSteps = useMemo<TutorialStepDefinition[]>(() => {
+    const anchorPopularity = activeMatchup?.track_a.popularity ?? 75;
+    const list: TutorialStepDefinition[] = [
+      {
+        id: 'back',
+        title: t.tutorial.steps.back.title,
+        body: t.tutorial.steps.back.body,
+        accentColor: '#94A3B8',
+        spotlightPadding: 6,
+        spotlightRadius: 16,
+        preferredDesktopPlacement: 'bottom',
+        preferredMobilePlacement: 'bottom',
+      },
+      {
+        id: 'volume',
+        title: t.tutorial.steps.volume.title,
+        body: t.tutorial.steps.volume.body,
+        accentColor: '#4ADE80',
+        spotlightPadding: 6,
+        spotlightRadius: 16,
+        preferredDesktopPlacement: 'bottom',
+        preferredMobilePlacement: 'bottom',
+      },
+      {
+        id: 'progress',
+        title: t.tutorial.steps.progress.title,
+        body: t.tutorial.steps.progress.body(categoryLabel, totalCards),
+        accentColor: '#38BDF8',
+        spotlightPadding: 6,
+        spotlightRadius: 16,
+        preferredDesktopPlacement: 'bottom',
+        preferredMobilePlacement: 'bottom',
+      },
+      {
+        id: 'scoreCombo',
+        title: t.tutorial.steps.scoreCombo.title,
+        body: t.tutorial.steps.scoreCombo.body,
+        accentColor: '#FBBF24',
+        spotlightPadding: 6,
+        spotlightRadius: 16,
+        preferredDesktopPlacement: 'bottom',
+        preferredMobilePlacement: 'bottom',
+      },
+      {
+        id: 'timer',
+        title: t.tutorial.steps.timer.title,
+        body: t.tutorial.steps.timer.body,
+        accentColor: '#4ADE80',
+        spotlightPadding: 8,
+        spotlightRadius: 16,
+        preferredDesktopPlacement: 'bottom',
+        preferredMobilePlacement: 'bottom',
+      },
+    ];
+
+    if (hasAnySnippet) {
+      list.push({
+        id: 'snippet',
+        title: t.tutorial.steps.snippet.title,
+        body: t.tutorial.steps.snippet.body,
+        accentColor: '#38BDF8',
+        spotlightPadding: 6,
+        spotlightRadius: 18,
+        allowTargetInteraction: true,
+        hint: t.tutorial.tryItHint,
+        preferredDesktopPlacement: anchorHasSnippet ? 'right' : 'left',
+        preferredMobilePlacement: anchorHasSnippet ? 'bottom' : 'top',
+      });
+    }
+
+    // Always finish with the two core gameplay cards: Anchor Track -> Challenger Track (MORE / LESS)
+    list.push(
+      {
+        id: 'anchor',
+        title: t.tutorial.steps.anchor.title,
+        body: t.tutorial.steps.anchor.body(anchorPopularity),
+        accentColor: '#A78BFA',
+        spotlightPadding: 6,
+        spotlightRadius: 26,
+        preferredDesktopPlacement: 'right',
+        preferredMobilePlacement: 'bottom',
+      },
+      {
+        id: 'guess',
+        title: t.tutorial.steps.guess.title,
+        body: isDesktop
+          ? t.tutorial.steps.guess.desktopBody(anchorPopularity)
+          : t.tutorial.steps.guess.body(anchorPopularity),
+        accentColor: '#4ADE80',
+        spotlightPadding: 6,
+        spotlightRadius: 26,
+        allowTargetInteraction: true,
+        isFinalAction: true,
+        hint: isDesktop ? t.tutorial.desktopGuessActionPrompt : t.tutorial.guessActionPrompt,
+        preferredDesktopPlacement: 'left',
+        preferredMobilePlacement: 'top',
+      }
+    );
+
+    return list;
+  }, [
+    activeMatchup?.track_a.popularity,
+    anchorHasSnippet,
+    categoryLabel,
+    hasAnySnippet,
+    isDesktop,
+    t.tutorial,
+    totalCards,
+  ]);
+
+  const clampedTutorialStepIndex = Math.max(
+    0,
+    Math.min(tutorialStepIndex, Math.max(0, tutorialSteps.length - 1))
+  );
+  const currentTutorialStep = isTutorialActive
+    ? (tutorialSteps[clampedTutorialStepIndex] ?? null)
+    : null;
+  const isTutorialGuessStep = currentTutorialStep?.id === 'guess';
+
   // Desktop keyboard shortcuts (QWERTY + French AZERTY):
+  // - Tutorial: Left/Right/Enter navigate steps, Escape skips, Up/Down/W/Z/S submit on final step
   // - Playing: ArrowUp/W/Z for MORE, ArrowDown/S for LESS
   // - Inspecting completed duel: ArrowLeft/A/Q for Prev, ArrowRight/D for Next, R/Escape for Summary
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (showFeedback || showFirstDuelHelp) return;
+      if (showFeedback) return;
+
+      if (isTutorialActive) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          handleSkipTutorial();
+          return;
+        }
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          setTutorialStepIndex((prev) => Math.max(0, prev - 1));
+          return;
+        }
+        if (!isTutorialGuessStep) {
+          if (event.key === 'ArrowRight' || event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setTutorialStepIndex((prev) => Math.min(tutorialSteps.length - 1, prev + 1));
+          }
+          return;
+        }
+        if (
+          event.key === 'ArrowUp' ||
+          event.key === 'w' ||
+          event.key === 'W' ||
+          event.key === 'z' ||
+          event.key === 'Z'
+        ) {
+          event.preventDefault();
+          handleGuess('UP');
+        } else if (event.key === 'ArrowDown' || event.key === 's' || event.key === 'S') {
+          event.preventDefault();
+          handleGuess('DOWN');
+        }
+        return;
+      }
 
       if (isHydrated && status === 'playing') {
         if (
@@ -273,10 +509,10 @@ export default function DailyDuelScreen() {
           event.key === 'Z'
         ) {
           event.preventDefault();
-          submitGuess('UP');
+          handleGuess('UP');
         } else if (event.key === 'ArrowDown' || event.key === 's' || event.key === 'S') {
           event.preventDefault();
-          submitGuess('DOWN');
+          handleGuess('DOWN');
         }
         return;
       }
@@ -316,28 +552,18 @@ export default function DailyDuelScreen() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     category,
+    handleGuess,
+    handleSkipTutorial,
     isCompleted,
     isHydrated,
     isInspectingCards,
+    isTutorialActive,
+    isTutorialGuessStep,
     matchups.length,
     showFeedback,
-    showFirstDuelHelp,
     status,
-    submitGuess,
+    tutorialSteps.length,
   ]);
-
-  const totalCards = matchups.length || 10;
-  const clampedInspectIndex = Math.max(0, Math.min(inspectIndex, Math.max(0, totalCards - 1)));
-  const displayCardNumber = isCompleted
-    ? clampedInspectIndex + 1
-    : Math.min(currentCardIndex + 1, totalCards);
-  const timerPercent = Math.max(0, Math.min(100, (remainingMs / CARD_DURATION_MS) * 100));
-  const isDangerTime = remainingMs < DANGER_TIME_MS;
-  const isFeedback = status === 'feedback';
-
-  const activeMatchup = isCompleted
-    ? (matchups[clampedInspectIndex] ?? currentMatchup)
-    : currentMatchup;
 
   // Stop audio when switching to an inspected card that doesn't contain the active track
   useEffect(() => {
@@ -425,8 +651,6 @@ export default function DailyDuelScreen() {
         />
       )}
 
-      <HowToPlayModal visible={showFirstDuelHelp} onClose={handleCloseFirstDuelHelp} />
-
       <FeedbackModal
         visible={showFeedback}
         onClose={() => setShowFeedback(false)}
@@ -434,6 +658,17 @@ export default function DailyDuelScreen() {
         screen="results"
       />
     </>
+  );
+
+  const tutorialOverlay = (
+    <InteractiveTutorial
+      visible={isTutorialActive}
+      steps={tutorialSteps}
+      stepIndex={clampedTutorialStepIndex}
+      getTargetNode={getTutorialTargetNode}
+      onStepChange={setTutorialStepIndex}
+      onSkip={handleSkipTutorial}
+    />
   );
 
   if (isDesktop) {
@@ -477,28 +712,32 @@ export default function DailyDuelScreen() {
             <View className="z-30" style={{ gap: scalePx(12, scale, 10, 16) }}>
               <View className="z-40 flex-row items-center justify-between gap-3">
                 <View className="flex-row items-center gap-2.5">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t.daily.backToHomeA11y}
-                    onPress={() => {
-                      stopAudio();
-                      if (router.canGoBack()) {
-                        router.back();
-                      } else {
-                        router.replace('/');
-                      }
-                    }}
-                    style={{ height: hudHeight, width: hudHeight }}
-                    className="items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:border-slate-600 hover:bg-[#1E293B]">
-                    <ArrowLeft size={scalePx(20, scale, 18, 24)} color="#CBD5E1" />
-                  </Pressable>
+                  <View ref={backButtonRef} collapsable={false}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t.daily.backToHomeA11y}
+                      onPress={() => {
+                        stopAudio();
+                        if (router.canGoBack()) {
+                          router.back();
+                        } else {
+                          router.replace('/');
+                        }
+                      }}
+                      style={{ height: hudHeight, width: hudHeight }}
+                      className="items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:border-slate-600 hover:bg-[#1E293B]">
+                      <ArrowLeft size={scalePx(20, scale, 18, 24)} color="#CBD5E1" />
+                    </Pressable>
+                  </View>
 
-                  <VolumeControl
-                    volume={volume}
-                    isMuted={isMuted}
-                    onChangeVolume={setVolume}
-                    onToggleMute={handleToggleMute}
-                  />
+                  <View ref={volumeControlRef} collapsable={false} className="z-50">
+                    <VolumeControl
+                      volume={volume}
+                      isMuted={isMuted}
+                      onChangeVolume={setVolume}
+                      onToggleMute={handleToggleMute}
+                    />
+                  </View>
 
                   <View
                     style={{
@@ -517,6 +756,8 @@ export default function DailyDuelScreen() {
                 </View>
 
                 <View
+                  ref={progressCounterRef}
+                  collapsable={false}
                   style={{
                     height: hudHeight,
                     paddingHorizontal: scalePx(18, scale, 14, 24),
@@ -551,7 +792,10 @@ export default function DailyDuelScreen() {
                     </Text>
                   </Pressable>
                 ) : (
-                  <View className="flex-row items-center gap-2.5">
+                  <View
+                    ref={scoreComboRef}
+                    collapsable={false}
+                    className="flex-row items-center gap-2.5">
                     <View
                       style={{
                         height: hudHeight,
@@ -591,7 +835,10 @@ export default function DailyDuelScreen() {
 
               {/* Desktop Countdown Bar OR Completed 1-10 Card Selector */}
               {!isCompleted ? (
-                <View className="flex-row items-center gap-3">
+                <View
+                  ref={timerBarRef}
+                  collapsable={false}
+                  className="flex-row items-center gap-3">
                   <View
                     style={{ height: scalePx(12, scale, 10, 15) }}
                     className="flex-1 overflow-hidden rounded-full bg-[#1E293B]">
@@ -603,23 +850,34 @@ export default function DailyDuelScreen() {
                     />
                   </View>
 
-                  <View
-                    style={{ minWidth: scalePx(78, scale, 68, 92) }}
-                    className="flex-row items-center justify-end gap-1.5">
-                    <Clock
-                      size={scalePx(16, scale, 14, 19)}
-                      color={isDangerTime ? '#EF4444' : '#94A3B8'}
-                    />
-                    <Text
-                      style={{
-                        fontSize: scalePx(16, scale, 14, 19),
-                        fontVariant: ['tabular-nums'],
-                      }}
-                      className={`font-mono font-black ${
-                        isDangerTime ? 'text-red-500' : 'text-slate-200'
-                      }`}>
-                      {formatSeconds(remainingMs)}
-                    </Text>
+                  <View className="flex-row items-center justify-end gap-2">
+                    {isTutorialActive && (
+                      <View className="rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-0.5">
+                        <Text
+                          style={{ fontSize: scalePx(11, scale, 10, 12) }}
+                          className="font-black uppercase tracking-wider text-emerald-300">
+                          {t.tutorial.timerPausedBadge}
+                        </Text>
+                      </View>
+                    )}
+                    <View
+                      style={{ minWidth: scalePx(78, scale, 68, 92) }}
+                      className="flex-row items-center justify-end gap-1.5">
+                      <Clock
+                        size={scalePx(16, scale, 14, 19)}
+                        color={isDangerTime ? '#EF4444' : '#94A3B8'}
+                      />
+                      <Text
+                        style={{
+                          fontSize: scalePx(16, scale, 14, 19),
+                          fontVariant: ['tabular-nums'],
+                        }}
+                        className={`font-mono font-black ${
+                          isDangerTime ? 'text-red-500' : 'text-slate-200'
+                        }`}>
+                        {formatSeconds(remainingMs)}
+                      </Text>
+                    </View>
                   </View>
                 </View>
               ) : (
@@ -726,7 +984,7 @@ export default function DailyDuelScreen() {
                   </Pressable>
                 </View>
               </View>
-            ) : !isCompleted && (showFirstDuelHelp || status === 'idle') ? (
+            ) : !isCompleted && status === 'idle' ? (
               <View className="flex-1 items-center justify-center gap-3 py-16">
                 <Text
                   style={{ fontSize: scalePx(18, scale, 15, 22) }}
@@ -757,6 +1015,8 @@ export default function DailyDuelScreen() {
                     revealed
                     showExternalLink={isCompleted}
                     desktopLayout={desktopTrackLayout}
+                    cardRef={anchorCardRef}
+                    snippetButtonRef={anchorHasSnippet ? snippetButtonRef : undefined}
                     isPlayingSnippet={
                       isSnippetPlaying && activeTrackId === activeMatchup.track_a.id
                     }
@@ -806,9 +1066,16 @@ export default function DailyDuelScreen() {
                     pointsAwarded={activePointsAwarded}
                     showExternalLink={isCompleted}
                     anchorPopularity={activeMatchup.track_a.popularity}
-                    onGuess={!isCompleted ? submitGuess : undefined}
-                    canGuess={status === 'playing'}
+                    onGuess={!isCompleted ? handleGuess : undefined}
+                    canGuess={
+                      status === 'playing' && (!isTutorialActive || isTutorialGuessStep)
+                    }
+                    highlightGuessButtons={isTutorialGuessStep}
                     desktopLayout={desktopTrackLayout}
+                    cardRef={challengerCardRef}
+                    snippetButtonRef={
+                      !anchorHasSnippet && challengerHasSnippet ? snippetButtonRef : undefined
+                    }
                     isPlayingSnippet={
                       isSnippetPlaying && activeTrackId === activeMatchup.track_b.id
                     }
@@ -983,6 +1250,7 @@ export default function DailyDuelScreen() {
           </View>
         </ScrollView>
 
+        {tutorialOverlay}
         {modals}
       </SafeAreaView>
     );
@@ -994,30 +1262,37 @@ export default function DailyDuelScreen() {
           <View className="z-30 gap-2.5">
             <View className="z-40 flex-row items-center justify-between gap-2">
               <View className="flex-row items-center gap-2">
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t.daily.backToHomeA11y}
-                  onPress={() => {
-                    stopAudio();
-                    if (router.canGoBack()) {
-                      router.back();
-                    } else {
-                      router.replace('/');
-                    }
-                  }}
-                  className="h-9 w-9 items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:bg-[#1E293B]">
-                  <ArrowLeft size={17} color="#CBD5E1" />
-                </Pressable>
+                <View ref={backButtonRef} collapsable={false}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t.daily.backToHomeA11y}
+                    onPress={() => {
+                      stopAudio();
+                      if (router.canGoBack()) {
+                        router.back();
+                      } else {
+                        router.replace('/');
+                      }
+                    }}
+                    className="h-9 w-9 items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:bg-[#1E293B]">
+                    <ArrowLeft size={17} color="#CBD5E1" />
+                  </Pressable>
+                </View>
 
-                <VolumeControl
-                  volume={volume}
-                  isMuted={isMuted}
-                  onChangeVolume={setVolume}
-                  onToggleMute={handleToggleMute}
-                />
+                <View ref={volumeControlRef} collapsable={false} className="z-50">
+                  <VolumeControl
+                    volume={volume}
+                    isMuted={isMuted}
+                    onChangeVolume={setVolume}
+                    onToggleMute={handleToggleMute}
+                  />
+                </View>
               </View>
 
-              <View className="rounded-xl border border-[#1E293B] bg-[#111827] px-3 py-1.5">
+              <View
+                ref={progressCounterRef}
+                collapsable={false}
+                className="rounded-xl border border-[#1E293B] bg-[#111827] px-3 py-1.5">
                 <Text className="text-xs font-extrabold tracking-wide text-slate-200">
                   {isCompleted
                     ? t.daily.inspectCardHeader(displayCardNumber, totalCards)
@@ -1039,7 +1314,10 @@ export default function DailyDuelScreen() {
                   </Text>
                 </Pressable>
               ) : (
-                <View className="flex-row items-center gap-2">
+                <View
+                  ref={scoreComboRef}
+                  collapsable={false}
+                  className="flex-row items-center gap-2">
                   <View className="flex-row items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#111827] px-3 py-1.5">
                     <Trophy size={14} color="#4ADE80" />
                     <Text className="text-xs font-extrabold text-white">
@@ -1059,7 +1337,7 @@ export default function DailyDuelScreen() {
 
             {/* Countdown Progress Bar (10000ms -> 0ms, turns red under 3000ms) OR Completed Inspection Strip */}
             {!isCompleted ? (
-              <View className="gap-1.5">
+              <View ref={timerBarRef} collapsable={false} className="gap-1.5">
                 <View className="flex-row items-center justify-between">
                   <View className="flex-row items-center gap-1.5">
                     <View className={`h-2 w-2 rounded-full ${CATEGORY_DOT_CLASS[category]}`} />
@@ -1067,14 +1345,23 @@ export default function DailyDuelScreen() {
                       {t.daily.categoryLabel(categoryLabel)}
                     </Text>
                   </View>
-                  <View className="flex-row items-center gap-1">
-                    <Clock size={12} color={isDangerTime ? '#EF4444' : '#94A3B8'} />
-                    <Text
-                      className={`font-mono text-xs font-extrabold ${
-                        isDangerTime ? 'text-red-500' : 'text-slate-200'
-                      }`}>
-                      {formatSeconds(remainingMs)}
-                    </Text>
+                  <View className="flex-row items-center gap-1.5">
+                    {isTutorialActive && (
+                      <View className="rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5">
+                        <Text className="text-[9px] font-black uppercase tracking-wider text-emerald-300">
+                          {t.tutorial.timerPausedBadge}
+                        </Text>
+                      </View>
+                    )}
+                    <View className="flex-row items-center gap-1">
+                      <Clock size={12} color={isDangerTime ? '#EF4444' : '#94A3B8'} />
+                      <Text
+                        className={`font-mono text-xs font-extrabold ${
+                          isDangerTime ? 'text-red-500' : 'text-slate-200'
+                        }`}>
+                        {formatSeconds(remainingMs)}
+                      </Text>
+                    </View>
                   </View>
                 </View>
 
@@ -1176,7 +1463,7 @@ export default function DailyDuelScreen() {
                 </Pressable>
               </View>
             </View>
-          ) : !isCompleted && (showFirstDuelHelp || status === 'idle') ? (
+          ) : !isCompleted && status === 'idle' ? (
             <View className="flex-1 items-center justify-center gap-2 py-16">
               <Text className="text-sm font-bold uppercase tracking-widest text-slate-300">
                 {t.daily.loadingTitle(categoryLabel)}
@@ -1192,6 +1479,8 @@ export default function DailyDuelScreen() {
                   track={activeMatchup.track_a}
                   revealed
                   showExternalLink={isCompleted}
+                  cardRef={anchorCardRef}
+                  snippetButtonRef={anchorHasSnippet ? snippetButtonRef : undefined}
                   isPlayingSnippet={
                     isSnippetPlaying && activeTrackId === activeMatchup.track_a.id
                   }
@@ -1235,8 +1524,15 @@ export default function DailyDuelScreen() {
                   pointsAwarded={activePointsAwarded}
                   showExternalLink={isCompleted}
                   anchorPopularity={activeMatchup.track_a.popularity}
-                  onGuess={!isCompleted ? submitGuess : undefined}
-                  canGuess={status === 'playing'}
+                  onGuess={!isCompleted ? handleGuess : undefined}
+                  canGuess={
+                    status === 'playing' && (!isTutorialActive || isTutorialGuessStep)
+                  }
+                  highlightGuessButtons={isTutorialGuessStep}
+                  cardRef={challengerCardRef}
+                  snippetButtonRef={
+                    !anchorHasSnippet && challengerHasSnippet ? snippetButtonRef : undefined
+                  }
                   isPlayingSnippet={
                     isSnippetPlaying && activeTrackId === activeMatchup.track_b.id
                   }
@@ -1393,6 +1689,7 @@ export default function DailyDuelScreen() {
         </ScrollView>
       )}
 
+      {tutorialOverlay}
       {modals}
     </SafeAreaView>
   );

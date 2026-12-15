@@ -297,6 +297,53 @@ export interface TranslationDictionary {
     shortcutsHint: string;
     gotItButton: string;
   };
+  tutorial: {
+    badge: string;
+    stepCounter: (current: number, total: number) => string;
+    skipButton: string;
+    skipA11y: string;
+    backButton: string;
+    nextButton: string;
+    timerPausedBadge: string;
+    tryItHint: string;
+    guessActionPrompt: string;
+    desktopGuessActionPrompt: string;
+    steps: {
+      anchor: {
+        title: string;
+        body: (popularity: number) => string;
+      };
+      snippet: {
+        title: string;
+        body: string;
+      };
+      volume: {
+        title: string;
+        body: string;
+      };
+      back: {
+        title: string;
+        body: string;
+      };
+      progress: {
+        title: string;
+        body: (category: string, totalCards: number) => string;
+      };
+      scoreCombo: {
+        title: string;
+        body: string;
+      };
+      timer: {
+        title: string;
+        body: string;
+      };
+      guess: {
+        title: string;
+        body: (anchorPopularity: number) => string;
+        desktopBody: (anchorPopularity: number) => string;
+      };
+    };
+  };
   feedback: {
     title: string;
     subtitle: string;
@@ -742,6 +789,57 @@ const en: TranslationDictionary = {
     dailyBody: 'No replays once finished, but you can review every card.',
     shortcutsHint: 'Keys: ↑ / W More • ↓ / S Less • ← / → Review',
     gotItButton: 'Got It',
+  },
+  tutorial: {
+    badge: 'Interactive Tutorial',
+    stepCounter: (current, total) => `Step ${current} of ${total}`,
+    skipButton: 'Skip',
+    skipA11y: 'Skip interactive tutorial',
+    backButton: 'Back',
+    nextButton: 'Next',
+    timerPausedBadge: 'Paused',
+    tryItHint: 'Tip: You can tap Snippet right now to try it!',
+    guessActionPrompt: 'Press MORE or LESS below now to finish the tutorial and start!',
+    desktopGuessActionPrompt: 'Click MORE or LESS (or press ↑ / ↓) now to finish the tutorial and start!',
+    steps: {
+      anchor: {
+        title: 'The Anchor Track (Known Score)',
+        body: (popularity) =>
+          `This is your reference song. Its real Popularity score (${popularity}/100) is already revealed at the bottom—just use this number to compare. You don’t need to press anything here.`,
+      },
+      snippet: {
+        title: 'Optional 30s Audio Preview',
+        body: 'Don’t recognize a song? You can optionally tap Snippet on either card to hear a 30-second clip—never required to play.',
+      },
+      volume: {
+        title: 'Volume & Mute',
+        body: 'Adjust the song preview volume or mute audio anytime right here.',
+      },
+      back: {
+        title: 'Back to Home',
+        body: 'Return to the Home menu anytime to switch daily categories or try other game modes.',
+      },
+      progress: {
+        title: 'Round Counter',
+        body: (category, totalCards) =>
+          `Track your progress through all ${totalCards} matchups in today’s ${category} Duel.`,
+      },
+      scoreCombo: {
+        title: 'Score & Combo Multiplier',
+        body: 'Earn up to 10,000 points. Consecutive correct picks grow your combo multiplier up to 1.2×—a miss resets it.',
+      },
+      timer: {
+        title: '10-Second Timer',
+        body: 'You get 10 seconds per card—faster guesses earn bonus points! The clock is paused during this tutorial.',
+      },
+      guess: {
+        title: 'The Challenger Track — MORE or LESS',
+        body: (anchorPopularity) =>
+          `This is the mystery song you’re guessing on. Is its popularity MORE or LESS than the Anchor’s ${anchorPopularity}/100? MORE and LESS are the only buttons you ever need to press to play!`,
+        desktopBody: (anchorPopularity) =>
+          `This is the mystery song you’re guessing on. Is its popularity MORE or LESS than the Anchor’s ${anchorPopularity}/100? MORE (↑ / W) and LESS (↓ / S) are the only buttons you ever need to press to play!`,
+      },
+    },
   },
   feedback: {
     title: 'Send Feedback',
@@ -1230,6 +1328,57 @@ const es: TranslationDictionary = {
     dailyBody: 'Sin repeticiones, pero puedes revisar cada carta.',
     shortcutsHint: 'Teclas: ↑ / W Más • ↓ / S Menos • ← / → Revisar',
     gotItButton: 'Entendido',
+  },
+  tutorial: {
+    badge: 'Tutorial interactivo',
+    stepCounter: (current, total) => `Paso ${current} de ${total}`,
+    skipButton: 'Omitir',
+    skipA11y: 'Omitir tutorial interactivo',
+    backButton: 'Atrás',
+    nextButton: 'Siguiente',
+    timerPausedBadge: 'Pausado',
+    tryItHint: 'Consejo: ¡puedes tocar Adelanto ahora mismo para probarlo!',
+    guessActionPrompt: '¡Pulsa MÁS o MENOS abajo para terminar el tutorial y empezar!',
+    desktopGuessActionPrompt: '¡Haz clic en MÁS o MENOS (o pulsa ↑ / ↓) para terminar el tutorial y empezar!',
+    steps: {
+      anchor: {
+        title: 'La canción base (puntuación visible)',
+        body: (popularity) =>
+          `Esta es tu canción de referencia. Su popularidad real (${popularity}/100) ya aparece abajo: solo usa ese número para comparar. No tienes que pulsar nada aquí.`,
+      },
+      snippet: {
+        title: 'Adelanto de 30s (opcional)',
+        body: '¿No reconoces una canción? Puedes tocar Adelanto en cualquier carta para oír 30 segundos, pero nunca es obligatorio para jugar.',
+      },
+      volume: {
+        title: 'Volumen y silencio',
+        body: 'Ajusta el volumen de los adelantos o silencia el audio en cualquier momento desde aquí.',
+      },
+      back: {
+        title: 'Volver al inicio',
+        body: 'Regresa al menú principal en cualquier momento para cambiar de categoría diaria o probar otros modos.',
+      },
+      progress: {
+        title: 'Contador de rondas',
+        body: (category, totalCards) =>
+          `Sigue tu avance por los ${totalCards} duelos de la categoría ${category} de hoy.`,
+      },
+      scoreCombo: {
+        title: 'Puntuación y multiplicador',
+        body: 'Gana hasta 10.000 puntos. Los aciertos seguidos suben tu combo hasta 1,2×; un fallo lo reinicia.',
+      },
+      timer: {
+        title: 'Temporizador de 10 segundos',
+        body: 'Tienes 10 segundos por carta: responder más rápido da puntos extra. El reloj está pausado durante este tutorial.',
+      },
+      guess: {
+        title: 'La canción retadora: MÁS o MENOS',
+        body: (anchorPopularity) =>
+          `Esta es la canción misteriosa que debes adivinar. ¿Su popularidad es MÁS o MENOS que el ${anchorPopularity}/100 de la base? ¡MÁS y MENOS son los únicos botones que necesitas pulsar para jugar!`,
+        desktopBody: (anchorPopularity) =>
+          `Esta es la canción misteriosa que debes adivinar. ¿Su popularidad es MÁS o MENOS que el ${anchorPopularity}/100 de la base? ¡MÁS (↑ / W) y MENOS (↓ / S) son los únicos botones que necesitas pulsar para jugar!`,
+      },
+    },
   },
   feedback: {
     title: 'Enviar comentarios',
@@ -1722,6 +1871,57 @@ const fr: TranslationDictionary = {
     dailyBody: 'Pas de reprise, mais chaque carte reste consultable.',
     shortcutsHint: 'Touches : ↑ / W / Z Plus • ↓ / S Moins • ← / → Revoir',
     gotItButton: 'Compris',
+  },
+  tutorial: {
+    badge: 'Tutoriel interactif',
+    stepCounter: (current, total) => `Étape ${current} sur ${total}`,
+    skipButton: 'Passer',
+    skipA11y: 'Passer le tutoriel interactif',
+    backButton: 'Retour',
+    nextButton: 'Suivant',
+    timerPausedBadge: 'En pause',
+    tryItHint: 'Astuce : appuyez sur Extrait dès maintenant pour essayer !',
+    guessActionPrompt: 'Appuyez sur PLUS ou MOINS ci-dessous pour terminer le tutoriel et commencer !',
+    desktopGuessActionPrompt: 'Cliquez sur PLUS ou MOINS (ou ↑ / ↓) pour terminer le tutoriel et commencer !',
+    steps: {
+      anchor: {
+        title: 'Le titre de référence (score connu)',
+        body: (popularity) =>
+          `C’est votre titre repère. Son vrai score de popularité (${popularity}/100) est déjà affiché en bas : servez-vous-en simplement pour comparer. Vous n’avez rien à appuyer ici.`,
+      },
+      snippet: {
+        title: 'Extrait de 30 s (optionnel)',
+        body: 'Un doute sur un morceau ? Vous pouvez appuyer sur Extrait pour écouter 30 secondes, mais ce n’est jamais obligatoire pour jouer.',
+      },
+      volume: {
+        title: 'Volume et muet',
+        body: 'Réglez le volume des extraits musicaux ou coupez le son à tout moment ici.',
+      },
+      back: {
+        title: 'Retour à l’accueil',
+        body: 'Revenez à l’accueil à tout moment pour changer de catégorie du jour ou essayer un autre mode.',
+      },
+      progress: {
+        title: 'Compteur de manches',
+        body: (category, totalCards) =>
+          `Suivez votre progression sur les ${totalCards} duels de la catégorie ${category} du jour.`,
+      },
+      scoreCombo: {
+        title: 'Score et multiplicateur',
+        body: 'Visez jusqu’à 10 000 points. Les bonnes réponses d’affilée augmentent votre combo jusqu’à 1,2× ; une erreur le réinitialise.',
+      },
+      timer: {
+        title: 'Chrono de 10 secondes',
+        body: 'Vous avez 10 secondes par carte : répondre vite rapporte plus de points ! Le chrono est en pause pendant ce tutoriel.',
+      },
+      guess: {
+        title: 'Le titre adversaire : PLUS ou MOINS',
+        body: (anchorPopularity) =>
+          `C’est le titre mystère à deviner. Sa popularité est-elle PLUS ou MOINS élevée que le ${anchorPopularity}/100 de la référence ? PLUS et MOINS sont les seuls boutons sur lesquels vous devez appuyer pour jouer !`,
+        desktopBody: (anchorPopularity) =>
+          `C’est le titre mystère à deviner. Sa popularité est-elle PLUS ou MOINS élevée que le ${anchorPopularity}/100 de la référence ? PLUS (↑ / Z) et MOINS (↓ / S) sont les seuls boutons sur lesquels vous devez appuyer pour jouer !`,
+      },
+    },
   },
   feedback: {
     title: 'Envoyer un avis',

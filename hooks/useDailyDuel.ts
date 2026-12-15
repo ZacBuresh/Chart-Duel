@@ -89,7 +89,15 @@ function inferGuessFromOutcome(matchup: Matchup, outcome: DuelOutcome): DuelGues
   return matchup.correct_direction === 'UP' ? 'DOWN' : 'UP';
 }
 
-export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDailyDuelReturn {
+export interface UseDailyDuelOptions {
+  isTimerPaused?: boolean;
+}
+
+export function useDailyDuel(
+  category: DuelCategory = DEFAULT_CATEGORY,
+  options?: UseDailyDuelOptions
+): UseDailyDuelReturn {
+  const isTimerPaused = Boolean(options?.isTimerPaused);
   const [todayDate, setTodayDate] = useState<string>(() => getLocalIsoDate());
 
   const [clash, setClash] = useState<DailyClash | null>(null);
@@ -437,9 +445,9 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
     [clearFeedbackTimeout]
   );
 
-  // 50ms countdown timer while playing
+  // 50ms countdown timer while playing (paused during interactive onboarding tutorial)
   useEffect(() => {
-    if (!isHydrated || status !== 'playing') return;
+    if (!isHydrated || status !== 'playing' || isTimerPaused) return;
 
     const intervalId = setInterval(() => {
       const next = Math.max(0, remainingMsRef.current - TIMER_TICK_MS);
@@ -452,7 +460,7 @@ export function useDailyDuel(category: DuelCategory = DEFAULT_CATEGORY): UseDail
     }, TIMER_TICK_MS);
 
     return () => clearInterval(intervalId);
-  }, [isHydrated, status, currentCardIndex, submitGuess]);
+  }, [isHydrated, isTimerPaused, status, currentCardIndex, submitGuess]);
 
   const startDuel = useCallback(() => {
     const matchups = matchupsRef.current;

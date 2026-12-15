@@ -30,6 +30,9 @@ export type AppFeatureName =
   | 'results_inspect_card'
   | 'spotify_track_open'
   | 'how_to_play_open'
+  | 'tutorial_start'
+  | 'tutorial_skip'
+  | 'tutorial_complete'
   | 'feedback_open'
   | 'feedback_submit'
   | 'language_change';
