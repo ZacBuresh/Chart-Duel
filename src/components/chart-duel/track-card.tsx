@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ComponentRef, type RefObject, useState } from 'react';
 import { Linking, Platform, Pressable, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import {
@@ -41,6 +41,9 @@ interface TrackCardProps {
   onGuess?: (direction: 'UP' | 'DOWN') => void;
   canGuess?: boolean;
   showExternalLink?: boolean;
+  cardRef?: RefObject<ComponentRef<typeof View> | null>;
+  snippetButtonRef?: RefObject<ComponentRef<typeof View> | null>;
+  highlightGuessButtons?: boolean;
 }
 
 function formatDuration(durationMs?: number): string | null {
@@ -65,6 +68,9 @@ export function TrackCard({
   onGuess,
   canGuess = false,
   showExternalLink = false,
+  cardRef,
+  snippetButtonRef,
+  highlightGuessButtons = false,
 }: TrackCardProps) {
   const { language, t, formatNumber } = useI18n();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -188,6 +194,8 @@ export function TrackCard({
 
     return (
       <View
+        ref={cardRef}
+        collapsable={false}
         className={`relative flex-1 overflow-hidden rounded-3xl border-2 ${cardSurfaceClass}`}>
         {/* Blurred album art atmosphere */}
         {!imageFailed && track.album_art_url && (
@@ -376,37 +384,41 @@ export function TrackCard({
               )}
 
               {hasSnippet && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isPlayingSnippet
-                      ? t.trackCard.pausePreviewA11y(track.title)
-                      : t.trackCard.playPreviewA11y(track.title)
-                  }
-                  onPress={onToggleSnippet}
-                  style={{
-                    marginTop: scalePx(14, scale, 10, 18),
-                    paddingHorizontal: scalePx(16, scale, 12, 20),
-                    paddingVertical: scalePx(9, scale, 7, 12),
-                  }}
-                  className={`flex-row items-center justify-center gap-2 rounded-2xl border ${
-                    isPlayingSnippet
-                      ? 'border-emerald-400/75 bg-emerald-500/25'
-                      : 'border-white/20 bg-[#090D16]/85 hover:border-slate-400 hover:bg-[#111827]'
-                  }`}>
-                  {isPlayingSnippet ? (
-                    <Pause size={scalePx(16, scale, 14, 19)} color="#4ADE80" fill="#4ADE80" />
-                  ) : (
-                    <Play size={scalePx(16, scale, 14, 19)} color="#E2E8F0" fill="#E2E8F0" />
-                  )}
-                  <Text
-                    style={{ fontSize: scalePx(13, scale, 11, 15) }}
-                    className={`font-extrabold uppercase tracking-wider ${
-                      isPlayingSnippet ? 'text-emerald-200' : 'text-slate-200'
+                <View
+                  ref={snippetButtonRef}
+                  collapsable={false}
+                  style={{ marginTop: scalePx(14, scale, 10, 18) }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isPlayingSnippet
+                        ? t.trackCard.pausePreviewA11y(track.title)
+                        : t.trackCard.playPreviewA11y(track.title)
+                    }
+                    onPress={onToggleSnippet}
+                    style={{
+                      paddingHorizontal: scalePx(16, scale, 12, 20),
+                      paddingVertical: scalePx(9, scale, 7, 12),
+                    }}
+                    className={`flex-row items-center justify-center gap-2 rounded-2xl border ${
+                      isPlayingSnippet
+                        ? 'border-emerald-400/75 bg-emerald-500/25'
+                        : 'border-white/20 bg-[#090D16]/85 hover:border-slate-400 hover:bg-[#111827]'
                     }`}>
-                    {isPlayingSnippet ? t.trackCard.snippetPlaying : t.trackCard.snippetIdle}
-                  </Text>
-                </Pressable>
+                    {isPlayingSnippet ? (
+                      <Pause size={scalePx(16, scale, 14, 19)} color="#4ADE80" fill="#4ADE80" />
+                    ) : (
+                      <Play size={scalePx(16, scale, 14, 19)} color="#E2E8F0" fill="#E2E8F0" />
+                    )}
+                    <Text
+                      style={{ fontSize: scalePx(13, scale, 11, 15) }}
+                      className={`font-extrabold uppercase tracking-wider ${
+                        isPlayingSnippet ? 'text-emerald-200' : 'text-slate-200'
+                      }`}>
+                      {isPlayingSnippet ? t.trackCard.snippetPlaying : t.trackCard.snippetIdle}
+                    </Text>
+                  </Pressable>
+                </View>
               )}
             </View>
           </View>
@@ -419,8 +431,21 @@ export function TrackCard({
                 paddingVertical: scalePx(12, scale, 9, 16),
                 gap: scalePx(10, scale, 7, 12),
                 height: scalePx(132, scale, 112, 158),
+                ...(highlightGuessButtons
+                  ? {
+                      shadowColor: '#4ADE80',
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.55,
+                      shadowRadius: 16,
+                      elevation: 10,
+                    }
+                  : null),
               }}
-              className={`rounded-2xl border ${scoreBoxClass}`}>
+              className={`rounded-2xl border ${
+                highlightGuessButtons
+                  ? 'border-2 border-emerald-400 bg-emerald-950/35'
+                  : scoreBoxClass
+              }`}>
               <View className="flex-row items-center justify-between gap-2">
                 <View className="flex-row items-center gap-2">
                   <HelpCircle size={scalePx(17, scale, 14, 21)} color={scoreIconColor} />
@@ -627,6 +652,8 @@ export function TrackCard({
 
   return (
     <View
+      ref={cardRef}
+      collapsable={false}
       className={`relative overflow-hidden rounded-3xl border-[1.5px] ${cardSurfaceClass}`}>
       {/* Subtle blurred album art atmosphere */}
       {!imageFailed && track.album_art_url && (
@@ -770,38 +797,55 @@ export function TrackCard({
           </View>
 
           {hasSnippet && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                isPlayingSnippet
-                  ? t.trackCard.pausePreviewA11y(track.title)
-                  : t.trackCard.playPreviewA11y(track.title)
-              }
-              onPress={onToggleSnippet}
-              className={`shrink-0 items-center justify-center gap-0.5 rounded-2xl border px-2.5 py-1.5 ${
-                isPlayingSnippet
-                  ? 'border-emerald-400/70 bg-emerald-500/25'
-                  : 'border-white/15 bg-[#090D16]/80 hover:border-slate-400'
-              }`}>
-              {isPlayingSnippet ? (
-                <Pause size={14} color="#4ADE80" fill="#4ADE80" />
-              ) : (
-                <Play size={14} color="#E2E8F0" fill="#E2E8F0" />
-              )}
-              <Text
-                className={`text-[10px] font-extrabold uppercase tracking-wider ${
-                  isPlayingSnippet ? 'text-emerald-200' : 'text-slate-300'
+            <View ref={snippetButtonRef} collapsable={false} className="shrink-0">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isPlayingSnippet
+                    ? t.trackCard.pausePreviewA11y(track.title)
+                    : t.trackCard.playPreviewA11y(track.title)
+                }
+                onPress={onToggleSnippet}
+                className={`items-center justify-center gap-0.5 rounded-2xl border px-2.5 py-1.5 ${
+                  isPlayingSnippet
+                    ? 'border-emerald-400/70 bg-emerald-500/25'
+                    : 'border-white/15 bg-[#090D16]/80 hover:border-slate-400'
                 }`}>
-                {isPlayingSnippet ? t.trackCard.snippetPlaying : t.trackCard.snippetIdle}
-              </Text>
-            </Pressable>
+                {isPlayingSnippet ? (
+                  <Pause size={14} color="#4ADE80" fill="#4ADE80" />
+                ) : (
+                  <Play size={14} color="#E2E8F0" fill="#E2E8F0" />
+                )}
+                <Text
+                  className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                    isPlayingSnippet ? 'text-emerald-200' : 'text-slate-300'
+                  }`}>
+                  {isPlayingSnippet ? t.trackCard.snippetPlaying : t.trackCard.snippetIdle}
+                </Text>
+              </Pressable>
+            </View>
           )}
         </View>
 
         {/* Bottom Hero Stage: Embedded Challenger Decision Buttons OR Spotlight Popularity Box */}
         {showEmbeddedGuess && typeof anchorPopularity === 'number' && onGuess ? (
           <View
-            className={`h-[104px] gap-1.5 overflow-hidden rounded-2xl border px-3 py-2 sm:h-[110px] sm:gap-2 sm:px-3.5 sm:py-2.5 ${scoreBoxClass}`}>
+            style={
+              highlightGuessButtons
+                ? {
+                    shadowColor: '#4ADE80',
+                    shadowOffset: { width: 0, height: 0 },
+                    shadowOpacity: 0.55,
+                    shadowRadius: 14,
+                    elevation: 10,
+                  }
+                : undefined
+            }
+            className={`h-[104px] gap-1.5 overflow-hidden rounded-2xl border px-3 py-2 sm:h-[110px] sm:gap-2 sm:px-3.5 sm:py-2.5 ${
+              highlightGuessButtons
+                ? 'border-2 border-emerald-400 bg-emerald-950/35'
+                : scoreBoxClass
+            }`}>
             <View className="h-[18px] flex-row items-center justify-between gap-2">
               <View className="flex-row items-center gap-1.5">
                 <HelpCircle size={14} color={scoreIconColor} />
