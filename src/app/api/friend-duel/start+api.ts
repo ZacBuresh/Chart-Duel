@@ -92,7 +92,11 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const prevUsedIds = Array.isArray(roomRow.used_track_ids) ? (roomRow.used_track_ids as string[]) : [];
-    const deck = await buildFriendDuelDeckFromSupabase(supabase, prevUsedIds);
+    const deck = await buildFriendDuelDeckFromSupabase(
+      supabase,
+      prevUsedIds,
+      `${roomRow.code}:r${roomRow.round_number}`
+    );
     const nextUsedTrackIds = deck.resetUsedTrackIds
       ? deck.selectedTrackIds
       : Array.from(new Set([...prevUsedIds, ...deck.selectedTrackIds]));
@@ -137,6 +141,7 @@ export async function POST(request: Request): Promise<Response> {
       player_count: snapshot.players.length,
       matchup_count: deck.matchups.length,
       pool_size: deck.poolSize,
+      source: deck.source,
       duration_ms: Date.now() - startedAt,
     });
 

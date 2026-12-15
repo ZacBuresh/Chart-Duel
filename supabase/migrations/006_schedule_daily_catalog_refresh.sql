@@ -58,7 +58,7 @@ BEGIN
         'Content-Type', 'application/json',
         'x-cron-secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'cron_secret')
       ),
-      body := '{"maxNewTracks": 120, "maxStaleRefreshes": 100, "staleAfterHours": 48}'::jsonb,
+      body := '{"maxNewTracks": 250, "maxStaleRefreshes": 100, "staleAfterHours": 48}'::jsonb,
       timeout_milliseconds := 60000
     );
     $job$

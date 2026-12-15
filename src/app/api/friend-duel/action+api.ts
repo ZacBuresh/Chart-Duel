@@ -568,11 +568,15 @@ export async function POST(request: Request): Promise<Response> {
       const prevUsedIds = Array.isArray(roomRow.used_track_ids)
         ? (roomRow.used_track_ids as string[])
         : [];
-      const deck = await buildFriendDuelDeckFromSupabase(supabase, prevUsedIds);
+      const nextRound = (roomRow.round_number ?? 1) + 1;
+      const deck = await buildFriendDuelDeckFromSupabase(
+        supabase,
+        prevUsedIds,
+        `${roomRow.code}:r${nextRound}`
+      );
       const nextUsedTrackIds = deck.resetUsedTrackIds
         ? deck.selectedTrackIds
         : Array.from(new Set([...prevUsedIds, ...deck.selectedTrackIds]));
-      const nextRound = (roomRow.round_number ?? 1) + 1;
       const nowIso = new Date().toISOString();
 
       const { error: updateRoomError } = await supabase
@@ -613,6 +617,8 @@ export async function POST(request: Request): Promise<Response> {
         round_number: nextRound,
         player_count: snapshot.players.length,
         matchup_count: deck.matchups.length,
+        pool_size: deck.poolSize,
+        source: deck.source,
         reset_used_ids: deck.resetUsedTrackIds,
         duration_ms: Date.now() - startedAt,
       });
