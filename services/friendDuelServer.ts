@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-import { isEnglishTrack } from './englishFilter';
-import { fetchFreshDeezerPreview, lookupItunesPreviewUrl } from './musicPipeline';
+import { loadHybridTrackCatalog } from './catalogServer';
+import { fetchFreshDeezerPreview, getPrimaryArtistKey, lookupItunesPreviewUrl } from './musicPipeline';
 import { calculateCardScore, CARD_DURATION_MS, INITIAL_COMBO } from './scoring';
 import {
   FRIEND_DUEL_AVATAR_COLORS,
@@ -11,13 +11,13 @@ import {
   FRIEND_DUEL_SONG_COUNT,
   isExpiredDeezerPreviewUrl,
   normalizeSupabaseUrl,
+  type ChartRunBatchSource,
   type Direction,
   type FriendDuelCardSubmission,
   type FriendDuelPlayer,
   type FriendDuelRoom,
   type FriendDuelRoomSnapshot,
   type Matchup,
-  type PopularitySource,
   type Track,
 } from './types';
 
@@ -78,87 +78,6 @@ export function pickAvatarColor(seed: string): string {
   }
   const idx = (hash >>> 0) % FRIEND_DUEL_AVATAR_COLORS.length;
   return FRIEND_DUEL_AVATAR_COLORS[idx];
-}
-
-interface SupabaseTrackRow {
-  id: string;
-  spotify_id: string;
-  title: string;
-  artist: string;
-  album_art_url: string;
-  popularity: number;
-  album_name?: string | null;
-  release_year?: string | null;
-  duration_ms?: number | null;
-  explicit?: boolean | null;
-  preview_url?: string | null;
-  preview_source?: 'itunes' | 'spotify' | 'deezer' | null;
-  deezer_id?: number | null;
-  spotify_url?: string | null;
-  isrc?: string | null;
-  popularity_source?: PopularitySource | null;
-}
-
-function rowToTrack(row: SupabaseTrackRow): Track | null {
-  if (!row.title || !row.artist || !row.album_art_url) return null;
-  if (row.album_art_url.startsWith('data:image/svg+xml')) return null;
-  if (!Number.isFinite(row.popularity) || row.popularity < 1 || row.popularity > 100) return null;
-  if (
-    !isEnglishTrack({
-      title: row.title,
-      artist: row.artist,
-      albumName: row.album_name,
-      isrc: row.isrc,
-    })
-  ) {
-    return null;
-  }
-
-  const spotifyId = row.spotify_id || row.id;
-  const parsedDeezerId =
-    typeof row.deezer_id === 'number' && Number.isInteger(row.deezer_id) && row.deezer_id > 0
-      ? row.deezer_id
-      : spotifyId.startsWith('dz_') && /^\d+$/.test(spotifyId.slice(3))
-        ? Number(spotifyId.slice(3))
-        : null;
-
-  return {
-    id: spotifyId.startsWith('dz_') ? spotifyId : `sp_${spotifyId}`,
-    spotify_id: spotifyId,
-    title: row.title,
-    artist: row.artist,
-    album_art_url: row.album_art_url,
-    popularity: Math.round(row.popularity),
-    album_name: row.album_name ?? undefined,
-    release_year: row.release_year ?? undefined,
-    duration_ms: typeof row.duration_ms === 'number' ? row.duration_ms : undefined,
-    explicit: Boolean(row.explicit),
-    preview_url: row.preview_url ?? null,
-    preview_source: row.preview_source ?? null,
-    deezer_id: parsedDeezerId,
-    spotify_url: row.spotify_url ?? null,
-    isrc: row.isrc ?? null,
-    popularity_source: row.popularity_source ?? 'hybrid',
-  };
-}
-
-function normalizeSongKey(track: Track): string {
-  const cleanTitle = track.title
-    .toLowerCase()
-    .replace(/\([^)]*\)/g, '')
-    .replace(/\[[^\]]*\]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-  const primaryArtist = getPrimaryArtistKey(track.artist);
-  return `${cleanTitle}::${primaryArtist}`;
-}
-
-function getPrimaryArtistKey(artist: string): string {
-  return artist
-    .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
 }
 
 function cryptoRandomFloat(): number {
@@ -236,90 +155,57 @@ export interface FriendDuelDeckResult {
   selectedTrackIds: string[];
   resetUsedTrackIds: boolean;
   poolSize: number;
+  source: ChartRunBatchSource;
 }
 
-const TRACK_POOL_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-
-interface CachedTrackPool {
-  tracks: Track[];
-  loadedAt: number;
-}
-
-let cachedTrackPool: CachedTrackPool | null = null;
-let inFlightTrackPoolLoad: Promise<Track[]> | null = null;
-
-async function loadFriendDuelTrackPool(supabase: SupabaseClient): Promise<Track[]> {
-  if (cachedTrackPool && Date.now() - cachedTrackPool.loadedAt < TRACK_POOL_CACHE_TTL_MS) {
-    return cachedTrackPool.tracks;
-  }
-
-  if (inFlightTrackPoolLoad) {
-    return inFlightTrackPoolLoad;
-  }
-
-  inFlightTrackPoolLoad = (async () => {
-    const { data: rows, error } = await supabase
-      .from('tracks')
-      .select(
-        'id, spotify_id, deezer_id, title, artist, album_art_url, popularity, album_name, release_year, duration_ms, explicit, preview_url, preview_source, spotify_url, isrc, popularity_source'
-      )
-      .order('last_refreshed_at', { ascending: false })
-      .limit(1000);
-
-    if (error || !Array.isArray(rows)) {
-      throw new Error(error?.message || 'Unable to read tracks from Supabase.');
-    }
-
-    const dedupedPool: Track[] = [];
-    const seenIds = new Set<string>();
-    const seenSongKeys = new Set<string>();
-
-    for (const rawRow of rows as SupabaseTrackRow[]) {
-      const track = rowToTrack(rawRow);
-      if (!track) continue;
-      const songKey = normalizeSongKey(track);
-      if (seenIds.has(track.id) || seenSongKeys.has(songKey)) continue;
-      seenIds.add(track.id);
-      seenSongKeys.add(songKey);
-      dedupedPool.push(track);
-    }
-
-    if (dedupedPool.length > 0) {
-      cachedTrackPool = {
-        tracks: dedupedPool,
-        loadedAt: Date.now(),
-      };
-    }
-
-    return dedupedPool;
-  })().finally(() => {
-    inFlightTrackPoolLoad = null;
-  });
-
-  return inFlightTrackPoolLoad;
-}
+const FRIEND_DUEL_ARTIST_COOLDOWN = 10;
 
 /**
- * Pulls 26 unique tracks directly from the existing Supabase `public.tracks` table
- * (cached in memory for 10m; 0 Spotify/Deezer search API calls) and chains them into
- * 25 matchups with no adjacent equal popularities, artist cooldown, and balanced UP/DOWN runs.
+ * Pulls 26 unique tracks from the same unified hybrid catalog as Infinite Run
+ * (full paginated Supabase `public.tracks` + rolling live multi-era Deezer harvest)
+ * and chains them into 25 matchups with no adjacent equal popularities, artist cooldown,
+ * and balanced UP/DOWN runs.
  */
 export async function buildFriendDuelDeckFromSupabase(
   supabase: SupabaseClient,
-  excludeTrackIds: readonly string[] = []
+  excludeTrackIds: readonly string[] = [],
+  seedHint?: string
 ): Promise<FriendDuelDeckResult> {
-  const dedupedPool = await loadFriendDuelTrackPool(supabase);
+  const resolvedSeed =
+    seedHint?.trim() || `friend-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+
+  let catalog = await loadHybridTrackCatalog({
+    supabase,
+    seedHint: resolvedSeed,
+  });
+
+  const excludeSet = new Set(excludeTrackIds);
+  let unseenPool = catalog.tracks.filter(
+    (t) => !excludeSet.has(t.id) && !excludeSet.has(t.spotify_id)
+  );
+
+  // If this party has nearly exhausted unseen tracks in the current hybrid pool,
+  // pull a brand-new live streaming slice before recycling.
+  if (unseenPool.length < FRIEND_DUEL_SONG_COUNT + 10) {
+    catalog = await loadHybridTrackCatalog({
+      supabase,
+      seedHint: `${resolvedSeed}:refill`,
+      forceLiveRefresh: true,
+      queryCount: 8,
+      playlistCount: 10,
+    });
+    unseenPool = catalog.tracks.filter(
+      (t) => !excludeSet.has(t.id) && !excludeSet.has(t.spotify_id)
+    );
+  }
+
+  const dedupedPool = catalog.tracks;
 
   if (dedupedPool.length < FRIEND_DUEL_SONG_COUNT) {
     throw new Error(
       `Not enough tracks in catalog (${dedupedPool.length}/${FRIEND_DUEL_SONG_COUNT}) to start a Friend Duel.`
     );
   }
-
-  const excludeSet = new Set(excludeTrackIds);
-  const unseenPool = dedupedPool.filter(
-    (t) => !excludeSet.has(t.id) && !excludeSet.has(t.spotify_id)
-  );
 
   let workingPool: Track[];
   let resetUsedTrackIds = false;
@@ -337,9 +223,9 @@ export async function buildFriendDuelDeckFromSupabase(
       avoidLastGame.length >= FRIEND_DUEL_SONG_COUNT + 4 ? avoidLastGame : [...dedupedPool];
   }
 
-  // Pick a healthy mid-range anchor (popularity 55..88) with a valid preview URL if available
+  // Pick a healthy opening anchor across the full recognizable spectrum (25..95)
   const shuffled = shuffleInPlace([...workingPool]);
-  const anchorCandidates = shuffled.filter((t) => t.popularity >= 55 && t.popularity <= 88);
+  const anchorCandidates = shuffled.filter((t) => t.popularity >= 25 && t.popularity <= 95);
   const preferredAnchors = anchorCandidates.filter(
     (t) => Boolean(t.preview_url) && !isExpiredDeezerPreviewUrl(t.preview_url, 180_000)
   );
@@ -425,7 +311,7 @@ export async function buildFriendDuelDeckFromSupabase(
     usedInDeck.add(chosen.id);
     selectedTrackIds.push(chosen.id);
     recentArtists.push(getPrimaryArtistKey(chosen.artist));
-    if (recentArtists.length > 6) recentArtists.shift();
+    if (recentArtists.length > FRIEND_DUEL_ARTIST_COOLDOWN) recentArtists.shift();
 
     recentDirections.push(correctDirection);
     if (recentDirections.length > 4) recentDirections.shift();
@@ -446,6 +332,7 @@ export async function buildFriendDuelDeckFromSupabase(
     selectedTrackIds,
     resetUsedTrackIds,
     poolSize: dedupedPool.length,
+    source: catalog.source,
   };
 }
 

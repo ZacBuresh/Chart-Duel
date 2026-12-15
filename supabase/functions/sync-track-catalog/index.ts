@@ -56,29 +56,70 @@ interface SpotifyTrackRaw {
   };
 }
 
-// Strictly US / English multi-era playlist queries (no Deezer global or Latin charts)
+// Strictly US / English multi-era & subgenre playlist queries (no Deezer global or Latin charts)
+// Spans 60s-2020s across hits + throwbacks + deep cuts so the catalog stays broad across all popularity bands
 const PLAYLIST_QUERIES: { query: string; tag: string }[] = [
   { query: 'billboard hot 100', tag: 'general' },
   { query: 'top 50 usa', tag: 'general' },
   { query: 'us top hits', tag: 'general' },
   { query: 'american greatest hits', tag: 'general' },
+  { query: '60s oldies hits usa', tag: 'general' },
+  { query: '70s greatest hits usa', tag: 'general' },
+  { query: '70s disco funk classics', tag: 'general' },
+  { query: '70s soft rock hits', tag: 'rock' },
   { query: '80s us greatest hits', tag: 'general' },
+  { query: '80s pop hits usa', tag: 'pop' },
+  { query: '80s rock anthems', tag: 'rock' },
+  { query: '80s new wave classics', tag: 'rock' },
+  { query: '80s r&b soul hits', tag: 'general' },
   { query: '90s us classics', tag: 'general' },
+  { query: '90s pop hits usa', tag: 'pop' },
+  { query: '90s grunge rock', tag: 'rock' },
+  { query: '90s alternative rock usa', tag: 'rock' },
+  { query: '90s us hip hop', tag: 'rap' },
+  { query: '90s r&b jams', tag: 'general' },
+  { query: '90s country hits', tag: 'general' },
   { query: '2000s billboard hits', tag: 'general' },
+  { query: '2000s us pop hits', tag: 'pop' },
+  { query: '2000s pop punk hits', tag: 'rock' },
+  { query: '2000s emo rock hits', tag: 'rock' },
+  { query: '2000s indie rock', tag: 'rock' },
+  { query: '2000s us r&b hits', tag: 'general' },
+  { query: '2000s hip hop hits', tag: 'rap' },
+  { query: '2000s rock anthems', tag: 'rock' },
   { query: '2010s us pop anthems', tag: 'pop' },
+  { query: '2010s hip hop hits', tag: 'rap' },
+  { query: '2010s indie pop', tag: 'pop' },
+  { query: '2010s country hits', tag: 'general' },
+  { query: '2010s edm dance hits', tag: 'pop' },
+  { query: '2010s alternative rock', tag: 'rock' },
   { query: '2020s us viral hits', tag: 'pop' },
+  { query: '2020s pop hits usa', tag: 'pop' },
+  { query: '2020s hip hop usa', tag: 'rap' },
+  { query: '2020s country hits', tag: 'general' },
   { query: 'us pop hits', tag: 'pop' },
   { query: 'american pop classics', tag: 'pop' },
+  { query: 'us dance pop hits', tag: 'pop' },
+  { query: 'synth pop classics', tag: 'pop' },
+  { query: 'pop ballads classics', tag: 'pop' },
   { query: 'classic rock usa', tag: 'rock' },
   { query: 'american rock anthems', tag: 'rock' },
-  { query: '90s grunge rock', tag: 'rock' },
   { query: 'us indie rock hits', tag: 'rock' },
+  { query: 'hard rock classics usa', tag: 'rock' },
+  { query: 'punk rock classics', tag: 'rock' },
+  { query: 'southern rock classics', tag: 'rock' },
+  { query: 'yacht rock classics', tag: 'rock' },
   { query: 'us rap hits', tag: 'rap' },
   { query: 'american hip hop essentials', tag: 'rap' },
-  { query: '90s us hip hop', tag: 'rap' },
+  { query: 'east coast hip hop classics', tag: 'rap' },
+  { query: 'west coast rap classics', tag: 'rap' },
+  { query: 'southern hip hop classics', tag: 'rap' },
+  { query: 'us trap hits', tag: 'rap' },
   { query: 'us r&b classics', tag: 'general' },
   { query: 'us country hits', tag: 'general' },
   { query: 'motown classics', tag: 'general' },
+  { query: 'acoustic folk hits usa', tag: 'general' },
+  { query: 'movie soundtrack hits', tag: 'general' },
   { query: 'us one hit wonders', tag: 'general' },
 ];
 
@@ -333,7 +374,7 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Missing Supabase env vars' }), { status: 500 });
   }
 
-  let maxNewTracks = 120;
+  let maxNewTracks = 250;
   let maxStaleRefreshes = 100;
   let staleAfterHours = 48;
   let purgeNonEnglish = true;
@@ -345,7 +386,7 @@ Deno.serve(async (req) => {
       purgeNonEnglish?: boolean;
     };
     if (typeof body?.maxNewTracks === 'number' && body.maxNewTracks >= 0) {
-      maxNewTracks = Math.min(300, Math.floor(body.maxNewTracks));
+      maxNewTracks = Math.min(400, Math.floor(body.maxNewTracks));
     }
     if (typeof body?.maxStaleRefreshes === 'number' && body.maxStaleRefreshes >= 0) {
       maxStaleRefreshes = Math.min(250, Math.floor(body.maxStaleRefreshes));
@@ -362,33 +403,51 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
 
-  // 0. Optionally purge any existing non-English rows from public.tracks
+  // 0. Optionally purge any existing non-English rows from public.tracks, and
+  // collect existing song keys + deezer_ids (paginated past PostgREST's 1,000-row cap)
+  // so harvesting strongly prioritizes brand-new tracks.
   let purgedCount = 0;
-  if (purgeNonEnglish) {
-    const { data: existingTracks } = await supabase
-      .from('tracks')
-      .select('id, title, artist, album_name, isrc')
-      .limit(2500);
-    if (Array.isArray(existingTracks) && existingTracks.length > 0) {
-      const idsToDelete: string[] = [];
+  const existingSongKeys = new Set<string>();
+  const existingDeezerIds = new Set<number>();
+  {
+    const idsToDelete: string[] = [];
+    for (let offset = 0; offset < 5000; offset += 1000) {
+      const { data: existingTracks } = await supabase
+        .from('tracks')
+        .select('id, deezer_id, title, artist, album_name, isrc')
+        .range(offset, offset + 999);
+      if (!Array.isArray(existingTracks) || existingTracks.length === 0) break;
+
       for (const row of existingTracks) {
+        const titleStr = String(row.title ?? '');
+        const artistStr = String(row.artist ?? '');
         if (
+          purgeNonEnglish &&
           !isEnglishTrack({
-            title: String(row.title ?? ''),
-            artist: String(row.artist ?? ''),
+            title: titleStr,
+            artist: artistStr,
             albumName: typeof row.album_name === 'string' ? row.album_name : null,
             isrc: typeof row.isrc === 'string' ? row.isrc : null,
           })
         ) {
           idsToDelete.push(String(row.id));
+          continue;
+        }
+        const songKey = `${normalizeKey(artistStr)}::${normalizeKey(titleStr)}`;
+        if (songKey) existingSongKeys.add(songKey);
+        if (typeof row.deezer_id === 'number' && row.deezer_id > 0) {
+          existingDeezerIds.add(row.deezer_id);
         }
       }
-      for (let i = 0; i < idsToDelete.length; i += 100) {
-        const chunk = idsToDelete.slice(i, i + 100);
-        const { error: deleteErr } = await supabase.from('tracks').delete().in('id', chunk);
-        if (!deleteErr) {
-          purgedCount += chunk.length;
-        }
+
+      if (existingTracks.length < 1000) break;
+    }
+
+    for (let i = 0; i < idsToDelete.length; i += 100) {
+      const chunk = idsToDelete.slice(i, i + 100);
+      const { error: deleteErr } = await supabase.from('tracks').delete().in('id', chunk);
+      if (!deleteErr) {
+        purgedCount += chunk.length;
       }
     }
   }
@@ -404,18 +463,19 @@ Deno.serve(async (req) => {
       ? await getSpotifyToken(spotifyClientId, spotifyClientSecret)
       : null;
 
-  // 1. Harvest raw tracks across rotating US/English-only playlists
-  const selectedQueries = shuffleInPlace([...PLAYLIST_QUERIES]).slice(0, 8);
+  // 1. Harvest raw tracks across rotating US/English-only playlists with randomized offsets
+  const selectedQueries = shuffleInPlace([...PLAYLIST_QUERIES]).slice(0, 12);
   const playlistSearches = await Promise.all(
     selectedQueries.map(async ({ query, tag }) => {
+      const searchOffset = Math.random() < 0.5 ? Math.floor(Math.random() * 12) : 0;
       const res = await fetchJson<{ data?: DeezerPlaylistRaw[] }>(
-        `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=8`
+        `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=12&index=${searchOffset}`
       );
       return { playlists: res?.data ?? [], tag };
     })
   );
 
-  const playlistMap = new Map<number, string>();
+  const playlistMap = new Map<number, { tag: string; nbTracks: number }>();
   for (const { playlists, tag } of playlistSearches) {
     for (const pl of playlists) {
       if (
@@ -424,29 +484,31 @@ Deno.serve(async (req) => {
         !playlistMap.has(pl.id) &&
         isEnglishPlaylistTitle(pl.title ?? '')
       ) {
-        playlistMap.set(pl.id, tag);
+        playlistMap.set(pl.id, { tag, nbTracks: pl.nb_tracks ?? 0 });
       }
     }
   }
 
-  const chosenPlaylists = shuffleInPlace(Array.from(playlistMap.entries())).slice(0, 12);
+  const chosenPlaylists = shuffleInPlace(Array.from(playlistMap.entries())).slice(0, 18);
   const playlistTracks = await Promise.all(
-    chosenPlaylists.map(async ([plId, tag]) => {
+    chosenPlaylists.map(async ([plId, meta]) => {
+      const maxOffset = meta.nbTracks > 55 ? Math.min(meta.nbTracks - 50, 200) : 0;
+      const trackOffset = maxOffset > 0 ? Math.floor(Math.random() * (maxOffset + 1)) : 0;
       const res = await fetchJson<{ data?: DeezerTrackRaw[] }>(
-        `https://api.deezer.com/playlist/${plId}/tracks?limit=50`
+        `https://api.deezer.com/playlist/${plId}/tracks?limit=50&index=${trackOffset}`
       );
-      return (res?.data ?? []).map((track) => ({ track, tag }));
+      return (res?.data ?? []).map((track) => ({ track, tag: meta.tag }));
     })
   );
 
   // Dedupe by normalized title + artist, enforcing English-only metadata
-  const deduped = new Map<string, { track: DeezerTrackRaw; categories: Set<string> }>();
+  const deduped = new Map<string, { track: DeezerTrackRaw; categories: Set<string>; isNew: boolean }>();
   for (const entry of playlistTracks.flat()) {
     const raw = entry.track;
     const title = (raw.title_short || raw.title || '').trim();
     const artist = (raw.artist?.name || '').trim();
     const pop = calibrateDeezerRank(raw.rank ?? 0);
-    if (!raw.id || !title || !artist || !isCleanStudioTrack(title) || pop < 20) continue;
+    if (!raw.id || !title || !artist || !isCleanStudioTrack(title) || pop < 15) continue;
     if (
       !isEnglishTrack({
         title,
@@ -463,11 +525,17 @@ Deno.serve(async (req) => {
     if (existing) {
       existing.categories.add(entry.tag);
     } else {
-      deduped.set(key, { track: raw, categories: new Set(['general', entry.tag]) });
+      const isNew = !existingSongKeys.has(key) && !existingDeezerIds.has(raw.id);
+      deduped.set(key, { track: raw, categories: new Set(['general', entry.tag]), isNew });
     }
   }
 
-  const candidates = shuffleInPlace(Array.from(deduped.values())).slice(0, maxNewTracks);
+  // Strongly prioritize genuinely NEW tracks so the catalog steadily expands instead of recycling
+  const allHarvested = Array.from(deduped.values());
+  const brandNewCandidates = shuffleInPlace(allHarvested.filter((item) => item.isNew));
+  const refreshCandidates = shuffleInPlace(allHarvested.filter((item) => !item.isNew));
+  const candidates = [...brandNewCandidates, ...refreshCandidates].slice(0, maxNewTracks);
+  const newSelectedCount = candidates.filter((item) => item.isNew).length;
   const rowsToUpsert: Record<string, unknown>[] = [];
 
   for (const item of candidates) {
@@ -585,6 +653,7 @@ Deno.serve(async (req) => {
       staleRefreshed: staleStats.refreshed,
       staleUnresolved: staleStats.unresolved,
       harvested: deduped.size,
+      newCandidates: newSelectedCount,
       upserted: rowsToUpsert.length,
     }),
     { headers: { 'Content-Type': 'application/json' } }

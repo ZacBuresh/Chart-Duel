@@ -19,6 +19,14 @@ export interface GenerateDailyClashOptions {
   category: DuelCategory;
   spotifyClientId?: string;
   spotifyClientSecret?: string;
+  /** Normalized `primaryArtist::title` keys from recent days & same-day sibling categories to exclude. */
+  excludeSongKeys?: Iterable<string>;
+  /** Raw track IDs / spotify_ids from recent days & same-day sibling categories to exclude. */
+  excludeTrackIds?: Iterable<string>;
+  /** Primary artist keys already used on the same playDate in another category (strongly avoided). */
+  avoidArtistKeys?: Iterable<string>;
+  /** Primary artist keys used in recent days (softly deprioritized in favor of fresh artists). */
+  deprioritizeArtistKeys?: Iterable<string>;
 }
 
 export interface GenerateDailyClashResult {
@@ -342,36 +350,89 @@ const APPLE_US_RSS_GENRES: Record<DuelCategory, string[]> = {
   rock: ['21', '20'], // Rock + Alternative
 };
 
-// US-focused multi-era Deezer playlist queries (never global/worldwide/latin)
+// US-focused multi-era & subgenre Deezer playlist queries (never global/worldwide/latin)
 const DEEZER_PLAYLIST_QUERIES: Record<DuelCategory, string[]> = {
   general: [
     'billboard hot 100',
     'top 50 usa',
     'us top hits',
     'american greatest hits',
+    '70s greatest hits usa',
+    '80s us greatest hits',
     '90s us hits',
     '2000s billboard hits',
+    '2010s us hits',
+    '2020s us viral hits',
+    'us radio hits',
+    'american road trip classics',
+    'us r&b classics',
+    'us country hits',
+    'motown soul classics',
+    'us one hit wonders',
+    'movie soundtrack hits',
+    'all time american classics',
+    'us throwback hits',
+    'us party anthems',
   ],
   pop: [
     'us pop hits',
     'billboard pop hits',
     'american pop classics',
+    '80s pop hits usa',
+    '90s pop hits usa',
+    '2000s us pop hits',
     '2010s us pop hits',
+    '2020s pop hits usa',
     'pop hits usa',
+    'us dance pop hits',
+    'indie pop usa',
+    'synth pop classics',
+    'pop ballads classics',
+    'summer pop hits usa',
+    'us teen pop throwbacks',
+    'us pop legends',
+    'us electro pop hits',
+    'modern pop anthems',
   ],
   rap: [
     'us rap hits',
     'billboard hip hop',
     'american hip hop classics',
     '90s us hip hop',
+    '2000s us hip hop',
+    '2010s us rap hits',
     'us trap hits',
+    'east coast hip hop classics',
+    'west coast rap classics',
+    'southern hip hop hits',
+    'old school hip hop usa',
+    'boom bap classics',
+    'us rap anthems',
+    'hip hop workout usa',
+    'melodic rap usa',
+    'us hip hop throwbacks',
+    'golden era hip hop',
+    'modern rap hits usa',
   ],
   rock: [
     'classic rock usa',
     'american rock anthems',
     'billboard rock hits',
-    '90s grunge rock',
+    '70s classic rock hits',
     '80s classic rock hits',
+    '90s grunge rock',
+    '90s alternative rock usa',
+    '2000s rock hits usa',
+    '2000s pop punk hits',
+    'us indie rock hits',
+    'hard rock classics usa',
+    'southern rock classics',
+    'arena rock anthems',
+    'punk rock classics',
+    'soft rock classics usa',
+    'garage rock revival',
+    'modern rock hits usa',
+    'alt rock essentials',
   ],
 };
 
@@ -509,24 +570,25 @@ async function fetchLiveCatalogPool(
   category: DuelCategory,
   rng: () => number
 ): Promise<DeezerTrackRaw[]> {
-  const playlistQueries = seededShuffle(DEEZER_PLAYLIST_QUERIES[category], rng).slice(0, 3);
+  const playlistQueries = seededShuffle(DEEZER_PLAYLIST_QUERIES[category], rng).slice(0, 4);
 
-  // Pull official Apple Music US charts + US-focused English Deezer playlists
+  // Pull official Apple Music US charts + rotating US-focused English Deezer playlists
   // (never Deezer's France/global /chart/ endpoints)
   const [appleUsTracks, playlistSearchResponses] = await Promise.all([
     fetchAppleUsChartCandidates(category),
     Promise.all(
-      playlistQueries.map((query) =>
-        fetchJsonWithRetry<DeezerPlaylistSearchResponse>(
-          `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=8`,
+      playlistQueries.map((query) => {
+        const searchOffset = rng() < 0.45 ? Math.floor(rng() * 8) : 0;
+        return fetchJsonWithRetry<DeezerPlaylistSearchResponse>(
+          `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=12&index=${searchOffset}`,
           undefined,
           7000
-        )
-      )
+        );
+      })
     ),
   ]);
 
-  // Pick up to 4 English-titled playlists from the search results using today's seeded RNG
+  // Pick up to 6 English-titled playlists from the search results using today's seeded RNG
   const candidatePlaylists: DeezerPlaylistRaw[] = [];
   const seenPlaylistIds = new Set<number>();
   for (const res of playlistSearchResponses) {
@@ -543,18 +605,24 @@ async function fetchLiveCatalogPool(
     }
   }
 
-  const chosenPlaylists = seededShuffle(candidatePlaylists, rng).slice(0, 4);
+  const chosenPlaylists = seededShuffle(candidatePlaylists, rng).slice(0, 6);
   const playlistTrackResponses = await Promise.all(
-    chosenPlaylists.map((pl) =>
-      fetchJsonWithRetry<DeezerListResponse>(
-        `https://api.deezer.com/playlist/${pl.id}/tracks?limit=45`,
+    chosenPlaylists.map((pl) => {
+      const totalTracks = pl.nb_tracks ?? 0;
+      const maxOffset = totalTracks > 55 ? Math.min(totalTracks - 50, 150) : 0;
+      const trackOffset = maxOffset > 0 ? Math.floor(rng() * (maxOffset + 1)) : 0;
+      return fetchJsonWithRetry<DeezerListResponse>(
+        `https://api.deezer.com/playlist/${pl.id}/tracks?limit=50&index=${trackOffset}`,
         undefined,
         7000
-      )
-    )
+      );
+    })
   );
 
-  const collected: DeezerTrackRaw[] = [...appleUsTracks];
+  // Cap Apple US RSS share so the slow-moving Top 100 chart (and seasonal clusters)
+  // never dominate the daily pool over multi-era playlist tracks.
+  const sampledAppleTracks = seededShuffle(appleUsTracks, rng).slice(0, 35);
+  const collected: DeezerTrackRaw[] = [...sampledAppleTracks];
   for (const res of playlistTrackResponses) {
     for (const item of res?.data ?? []) {
       const title = (item?.title_short || item?.title || '').trim();
@@ -874,13 +942,28 @@ async function enrichCandidatesBounded(
   return results;
 }
 
-function dedupeCandidates(items: DeezerTrackRaw[], rng: () => number): DeezerTrackRaw[] {
-  // Prefer well-known tracks with real previews and healthy rank (avoid obscure low-rank noise)
+interface DedupeExclusionOptions {
+  excludeSongKeys?: ReadonlySet<string>;
+  excludeTrackIds?: ReadonlySet<string>;
+  avoidArtistKeys?: ReadonlySet<string>;
+  deprioritizeArtistKeys?: ReadonlySet<string>;
+}
+
+function dedupeCandidates(
+  items: DeezerTrackRaw[],
+  rng: () => number,
+  exclusions?: DedupeExclusionOptions
+): DeezerTrackRaw[] {
+  // Prefer well-known tracks with real previews and healthy rank, while strictly
+  // prioritizing songs & artists that have not appeared recently or in sibling categories.
   const sortedPool = seededShuffle(items, rng);
   const seenTitles = new Set<string>();
   const seenArtists = new Set<string>();
-  const highQualityUniqueArtist: DeezerTrackRaw[] = [];
-  const otherUniqueArtist: DeezerTrackRaw[] = [];
+  const freshHighQuality: DeezerTrackRaw[] = [];
+  const freshRecentArtist: DeezerTrackRaw[] = [];
+  const freshOther: DeezerTrackRaw[] = [];
+  const sameDayArtistFallback: DeezerTrackRaw[] = [];
+  const excludedSongFallback: DeezerTrackRaw[] = [];
 
   for (const item of sortedPool) {
     const title = (item.title_short || item.title || '').trim();
@@ -898,25 +981,52 @@ function dedupeCandidates(items: DeezerTrackRaw[], rng: () => number): DeezerTra
       continue;
     }
 
-    const titleKey = `${normalizeKey(artist)}::${normalizeKey(title)}`;
-    const artistKey = normalizeKey(artist);
-    if (seenTitles.has(titleKey) || seenArtists.has(artistKey)) continue;
+    const primaryArtistKey = getPrimaryArtistKey(artist);
+    const titleKey = `${primaryArtistKey}::${normalizeKey(title)}`;
+    if (!primaryArtistKey || seenTitles.has(titleKey) || seenArtists.has(primaryArtistKey)) {
+      continue;
+    }
 
     seenTitles.add(titleKey);
-    seenArtists.add(artistKey);
+    seenArtists.add(primaryArtistKey);
 
     const hasPreview = Boolean(item.preview);
     const pop = calibrateDeezerRank(item.rank ?? 0);
+    if (pop <= 0) continue;
+
+    const dzIdKey = item.id > 0 ? `dz_${item.id}` : '';
+    const isExcludedSong =
+      Boolean(exclusions?.excludeSongKeys?.has(titleKey)) ||
+      (Boolean(dzIdKey) && Boolean(exclusions?.excludeTrackIds?.has(dzIdKey)));
+
+    if (isExcludedSong) {
+      excludedSongFallback.push(item);
+      continue;
+    }
+
+    if (exclusions?.avoidArtistKeys?.has(primaryArtistKey)) {
+      sameDayArtistFallback.push(item);
+      continue;
+    }
+
+    if (exclusions?.deprioritizeArtistKeys?.has(primaryArtistKey)) {
+      freshRecentArtist.push(item);
+      continue;
+    }
+
     if (hasPreview && pop >= 35) {
-      highQualityUniqueArtist.push(item);
-    } else if (pop > 0) {
-      otherUniqueArtist.push(item);
+      freshHighQuality.push(item);
+    } else {
+      freshOther.push(item);
     }
   }
 
   return [
-    ...interleaveByPopularity(highQualityUniqueArtist, (item) => calibrateDeezerRank(item.rank ?? 0)),
-    ...interleaveByPopularity(otherUniqueArtist, (item) => calibrateDeezerRank(item.rank ?? 0)),
+    ...interleaveByPopularity(freshHighQuality, (item) => calibrateDeezerRank(item.rank ?? 0)),
+    ...interleaveByPopularity(freshOther, (item) => calibrateDeezerRank(item.rank ?? 0)),
+    ...interleaveByPopularity(freshRecentArtist, (item) => calibrateDeezerRank(item.rank ?? 0)),
+    ...interleaveByPopularity(sameDayArtistFallback, (item) => calibrateDeezerRank(item.rank ?? 0)),
+    ...interleaveByPopularity(excludedSongFallback, (item) => calibrateDeezerRank(item.rank ?? 0)),
   ];
 }
 
@@ -1047,8 +1157,17 @@ function buildMatchups(tracks: Track[]): Matchup[] {
 export async function generateDailyClash(
   options: GenerateDailyClashOptions
 ): Promise<GenerateDailyClashResult> {
-  const { playDate, category, spotifyClientId, spotifyClientSecret } = options;
-  const rng = createSeededRng(`${playDate}:${category}:v3-en`);
+  const {
+    playDate,
+    category,
+    spotifyClientId,
+    spotifyClientSecret,
+    excludeSongKeys,
+    excludeTrackIds,
+    avoidArtistKeys,
+    deprioritizeArtistKeys,
+  } = options;
+  const rng = createSeededRng(`${playDate}:${category}:v4-en`);
   const categoryMeta = getCategoryMeta(category);
 
   const [spotifyToken, catalogPool] = await Promise.all([
@@ -1058,7 +1177,19 @@ export async function generateDailyClash(
     fetchLiveCatalogPool(category, rng),
   ]);
 
-  const candidates = dedupeCandidates(catalogPool, rng).slice(0, MAX_CANDIDATES_TO_ENRICH);
+  const excludeSongSet = excludeSongKeys ? new Set(excludeSongKeys) : undefined;
+  const excludeTrackIdSet = excludeTrackIds ? new Set(excludeTrackIds) : undefined;
+  const avoidArtistSet = avoidArtistKeys ? new Set(avoidArtistKeys) : undefined;
+  const deprioritizeArtistSet = deprioritizeArtistKeys
+    ? new Set(deprioritizeArtistKeys)
+    : undefined;
+
+  const candidates = dedupeCandidates(catalogPool, rng, {
+    excludeSongKeys: excludeSongSet,
+    excludeTrackIds: excludeTrackIdSet,
+    avoidArtistKeys: avoidArtistSet,
+    deprioritizeArtistKeys: deprioritizeArtistSet,
+  }).slice(0, MAX_CANDIDATES_TO_ENRICH);
   const validTracks = await enrichCandidatesBounded(candidates, spotifyToken, 12, 3);
 
   if (countFeasibleDeckTracks(validTracks, DECK_TRACK_COUNT) < DECK_TRACK_COUNT) {
@@ -1093,9 +1224,9 @@ export const CHART_RUN_PREFETCH_THRESHOLD = 5;
 const CHART_RUN_ARTIST_COOLDOWN = 10;
 
 export const CHART_RUN_DIFFICULTY_TIERS: readonly ChartRunDifficultyTier[] = [
-  { id: 'warmup', minRound: 0, minDelta: 30, maxDelta: 39 },
-  { id: 'rising', minRound: 8, minDelta: 22, maxDelta: 32 },
-  { id: 'veteran', minRound: 18, minDelta: 14, maxDelta: 25 },
+  { id: 'warmup', minRound: 0, minDelta: 24, maxDelta: 42 },
+  { id: 'rising', minRound: 8, minDelta: 18, maxDelta: 34 },
+  { id: 'veteran', minRound: 18, minDelta: 12, maxDelta: 25 },
   { id: 'tight', minRound: 30, minDelta: 8, maxDelta: 15 },
   { id: 'razor', minRound: 45, minDelta: 4, maxDelta: 8 },
   { id: 'sudden', minRound: 64, minDelta: 1, maxDelta: 4 },
@@ -1116,7 +1247,7 @@ export function getPrimaryArtistKey(artist: string): string {
   return normalizeKey(primary);
 }
 
-function getTrackSongKey(track: Pick<Track, 'title' | 'artist'>): string {
+export function getTrackSongKey(track: Pick<Track, 'title' | 'artist'>): string {
   return `${getPrimaryArtistKey(track.artist)}::${normalizeKey(track.title)}`;
 }
 
@@ -1255,14 +1386,11 @@ export function selectDifficultyChainedTracks(
     const unseenAnchors = eligibleAnchors.filter((t) => getRecentOrder(t) === null);
     const anchorPool = unseenAnchors.length > 0 ? unseenAnchors : eligibleAnchors;
 
-    // Pick an opening anchor near either end of the recognizable range so Warm-Up (~45-50 pt gap) fits cleanly
+    // Pick an opening anchor across the full recognizable spectrum so every run starts differently
     const idealAnchors = anchorPool.filter(
-      (t) =>
-        ((t.popularity >= 74 && t.popularity <= 95) ||
-          (t.popularity >= 28 && t.popularity <= 50)) &&
-        Boolean(t.preview_url)
+      (t) => t.popularity >= 22 && t.popularity <= 96 && Boolean(t.preview_url)
     );
-    const corridorAnchors = anchorPool.filter((t) => t.popularity >= 25 && t.popularity <= 95);
+    const corridorAnchors = anchorPool.filter((t) => t.popularity >= 20 && t.popularity <= 98);
     const pickFrom =
       idealAnchors.length > 0
         ? idealAnchors
@@ -1312,11 +1440,6 @@ export function selectDifficultyChainedTracks(
 
         let penalty = bandDist * 18;
 
-        // Gentle early-tier nudge toward the upper half of the band (keeps Warm-Up ~48-50 and Rising ~35)
-        if (roundIndex < 18 && bandDist === 0) {
-          penalty -= Math.min(5, (delta - tier.minDelta) * 0.25);
-        }
-
         // Avoid repeating recent cross-run tracks (prefer oldest if wrap-around is needed)
         if (recentOrder !== null) {
           penalty += 500 + recentOrder * 0.5;
@@ -1342,8 +1465,8 @@ export function selectDifficultyChainedTracks(
           penalty += 8;
         }
 
-        // Light random jitter within equivalent tier candidates for unpredictable variety
-        penalty += rng() * 3.5;
+        // Strong random jitter across all valid in-band candidates so every run draws widely
+        penalty += rng() * 14;
 
         return { candidate, penalty };
       });
@@ -1379,33 +1502,69 @@ export function selectDifficultyChainedTracks(
   };
 }
 
-// Strictly US / English multi-era playlist queries for Chart Run
-// (no Deezer global charts, no Latin/worldwide queries)
-const INFINITE_PLAYLIST_QUERIES = [
+// Strictly US / English multi-era & subgenre playlist queries for Infinite Run & Friend Duel
+// (no Deezer global charts, no Latin/worldwide queries; spans hits + mid-popularity throwbacks)
+export const INFINITE_PLAYLIST_QUERIES = [
   'billboard hot 100',
   'top 50 usa',
   'us top hits',
   'american greatest hits',
+  '60s oldies hits usa',
+  '70s classic rock',
+  '70s disco funk classics',
+  '70s soft rock hits',
   '80s us greatest hits',
+  '80s pop hits usa',
+  '80s rock anthems',
+  '80s new wave classics',
+  '80s r&b soul hits',
   '90s us classics',
+  '90s pop hits usa',
+  '90s grunge alternative',
+  '90s hip hop classics',
+  '90s r&b jams',
+  '90s country hits',
   '2000s billboard hits',
+  '2000s pop punk',
+  '2000s us r&b hits',
+  '2000s hip hop hits',
+  '2000s indie rock',
+  '2000s emo rock hits',
+  '2000s rock anthems',
   '2010s us pop anthems',
+  '2010s hip hop hits',
+  '2010s indie pop',
+  '2010s country hits',
+  '2010s edm dance hits',
+  '2010s alternative rock',
   '2020s us viral hits',
+  '2020s pop hits usa',
+  '2020s hip hop usa',
+  '2020s country hits',
   'classic rock usa',
   'american hip hop essentials',
   'us r&b classics',
-  '90s grunge alternative',
   'us country hits',
   'motown classics',
   'american road trip classics',
-  '80s rock anthems',
-  '90s hip hop classics',
-  '2000s pop punk',
   'us indie rock hits',
-  '70s classic rock',
   'us pop legends',
-  '2000s us r&b hits',
   'us one hit wonders',
+  'east coast hip hop classics',
+  'west coast rap classics',
+  'southern hip hop classics',
+  'yacht rock classics',
+  'classic soul funk hits',
+  'acoustic folk hits usa',
+  'americana folk rock',
+  'punk rock classics',
+  'hard rock classics usa',
+  'nu metal 2000s hits',
+  'movie soundtrack hits',
+  'us dance club hits',
+  'us throwback party hits',
+  'garage rock essentials',
+  'us singer songwriter hits',
 ];
 
 function convertRawDeezerToTrack(raw: DeezerTrackRaw): Track | null {
@@ -1454,22 +1613,29 @@ function convertRawDeezerToTrack(raw: DeezerTrackRaw): Track | null {
 }
 
 /**
- * Fast, rate-limit-safe US / English-only multi-era live track pool harvester for Chart Run.
- * Pulls randomized English-filtered US decade/genre playlists (200-400+ distinct
- * English tracks in ~1-2s) without touching Apple iTunes' strict 20 req/min search limit.
+ * Fast, rate-limit-safe US / English-only multi-era live track pool harvester for
+ * Chart Run & Friend Duel. Pulls randomized English-filtered US decade/genre playlists
+ * with randomized search & playlist track offsets (300-500+ distinct English tracks
+ * in ~1-2s) without touching Apple iTunes' strict 20 req/min search limit.
  */
-export async function fetchLiveInfiniteCatalogPool(seed: string): Promise<Track[]> {
-  const rng = createSeededRng(`infinite-pool:${seed}:en`);
-  const chosenQueries = seededShuffle(INFINITE_PLAYLIST_QUERIES, rng).slice(0, 6);
+export async function fetchLiveInfiniteCatalogPool(
+  seed: string,
+  options?: { queryCount?: number; playlistCount?: number }
+): Promise<Track[]> {
+  const rng = createSeededRng(`infinite-pool:${seed}:en-v2`);
+  const queryCount = Math.max(2, Math.min(12, options?.queryCount ?? 8));
+  const playlistCount = Math.max(2, Math.min(14, options?.playlistCount ?? 10));
+  const chosenQueries = seededShuffle(INFINITE_PLAYLIST_QUERIES, rng).slice(0, queryCount);
 
   const playlistSearchResponses = await Promise.all(
-    chosenQueries.map((query) =>
-      fetchJsonWithRetry<DeezerPlaylistSearchResponse>(
-        `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=8`,
+    chosenQueries.map((query) => {
+      const searchOffset = rng() < 0.5 ? Math.floor(rng() * 10) : 0;
+      return fetchJsonWithRetry<DeezerPlaylistSearchResponse>(
+        `https://api.deezer.com/search/playlist?q=${encodeURIComponent(query)}&limit=12&index=${searchOffset}`,
         undefined,
         6000
-      )
-    )
+      );
+    })
   );
 
   const candidatePlaylists: DeezerPlaylistRaw[] = [];
@@ -1488,15 +1654,18 @@ export async function fetchLiveInfiniteCatalogPool(seed: string): Promise<Track[
     }
   }
 
-  const chosenPlaylists = seededShuffle(candidatePlaylists, rng).slice(0, 8);
+  const chosenPlaylists = seededShuffle(candidatePlaylists, rng).slice(0, playlistCount);
   const playlistTrackResponses = await Promise.all(
-    chosenPlaylists.map((pl) =>
-      fetchJsonWithRetry<DeezerListResponse>(
-        `https://api.deezer.com/playlist/${pl.id}/tracks?limit=50`,
+    chosenPlaylists.map((pl) => {
+      const totalTracks = pl.nb_tracks ?? 0;
+      const maxOffset = totalTracks > 55 ? Math.min(totalTracks - 50, 200) : 0;
+      const trackOffset = maxOffset > 0 ? Math.floor(rng() * (maxOffset + 1)) : 0;
+      return fetchJsonWithRetry<DeezerListResponse>(
+        `https://api.deezer.com/playlist/${pl.id}/tracks?limit=50&index=${trackOffset}`,
         undefined,
         6000
-      )
-    )
+      );
+    })
   );
 
   const tracks: Track[] = [];

@@ -68,7 +68,7 @@ const CHART_RUN_ACTIVE_RUN_KEY = 'chart_duel_chart_run_active';
 const FRIEND_DUEL_NICKNAME_KEY = 'chart_duel_friend_nickname';
 const FRIEND_DUEL_SESSION_KEY = 'chart_duel_friend_session';
 const FRIEND_DUEL_PROGRESS_KEY = 'chart_duel_friend_progress';
-export const CHART_RUN_RECENT_TRACKS_LIMIT = 180;
+export const CHART_RUN_RECENT_TRACKS_LIMIT = 450;
 export const DEFAULT_AUDIO_VOLUME = 0.5;
 
 let firstDuelHelpSeenMemory = false;

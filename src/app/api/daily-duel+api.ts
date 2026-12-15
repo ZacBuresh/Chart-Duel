@@ -4,6 +4,8 @@ import { hasNonEnglishTrack } from '../../../services/englishFilter';
 import {
   fetchFreshDeezerPreview,
   generateDailyClash,
+  getPrimaryArtistKey,
+  getTrackSongKey,
   lookupItunesPreviewUrl,
 } from '../../../services/musicPipeline';
 import { captureServerException, logServerEvent } from '../../../services/serverMonitoring';
@@ -72,6 +74,82 @@ function getServiceSupabase() {
     process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim();
   if (!url || !key) return null;
   return createClient(url, key, { auth: { persistSession: false } });
+}
+
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  return shifted.toISOString().slice(0, 10);
+}
+
+interface DailyExclusionContext {
+  excludeSongKeys: Set<string>;
+  excludeTrackIds: Set<string>;
+  avoidArtistKeys: Set<string>;
+  deprioritizeArtistKeys: Set<string>;
+}
+
+async function fetchRecentDailyExclusions(
+  playDate: string,
+  targetCategory: string
+): Promise<DailyExclusionContext> {
+  const excludeSongKeys = new Set<string>();
+  const excludeTrackIds = new Set<string>();
+  const avoidArtistKeys = new Set<string>();
+  const deprioritizeArtistKeys = new Set<string>();
+
+  const supabase = getServiceSupabase();
+  if (!supabase) {
+    return { excludeSongKeys, excludeTrackIds, avoidArtistKeys, deprioritizeArtistKeys };
+  }
+
+  try {
+    const windowStart = shiftIsoDate(playDate, -14);
+    const artistWindowStart = shiftIsoDate(playDate, -7);
+    const { data: recentRows } = await supabase
+      .from('daily_clashes')
+      .select('play_date, category, matchups')
+      .gte('play_date', windowStart)
+      .lte('play_date', playDate);
+
+    if (!Array.isArray(recentRows)) {
+      return { excludeSongKeys, excludeTrackIds, avoidArtistKeys, deprioritizeArtistKeys };
+    }
+
+    for (const row of recentRows) {
+      if (row.play_date === playDate && row.category === targetCategory) continue;
+      if (!Array.isArray(row.matchups)) continue;
+
+      const isSameDaySibling = row.play_date === playDate;
+      const isWithinArtistWindow =
+        typeof row.play_date === 'string' && row.play_date >= artistWindowStart;
+
+      for (const matchup of row.matchups as { track_a?: Track; track_b?: Track }[]) {
+        for (const track of [matchup?.track_a, matchup?.track_b]) {
+          if (!track?.title || !track?.artist) continue;
+          const songKey = getTrackSongKey(track);
+          if (songKey) excludeSongKeys.add(songKey);
+          if (track.id) excludeTrackIds.add(track.id);
+          if (track.spotify_id) excludeTrackIds.add(track.spotify_id);
+          if (typeof track.deezer_id === 'number' && track.deezer_id > 0) {
+            excludeTrackIds.add(`dz_${track.deezer_id}`);
+          }
+
+          const artistKey = getPrimaryArtistKey(track.artist);
+          if (!artistKey) continue;
+          if (isSameDaySibling) {
+            avoidArtistKeys.add(artistKey);
+          } else if (isWithinArtistWindow) {
+            deprioritizeArtistKeys.add(artistKey);
+          }
+        }
+      }
+    }
+  } catch {
+    // Best-effort exclusion lookback
+  }
+
+  return { excludeSongKeys, excludeTrackIds, avoidArtistKeys, deprioritizeArtistKeys };
 }
 
 async function refreshExpiredClashPreviews(clash: DailyClash): Promise<DailyClash> {
@@ -232,11 +310,16 @@ export async function GET(request: Request): Promise<Response> {
     let pending = !forceRefresh ? inFlightGenerations.get(cacheKey) : undefined;
     if (!pending) {
       pending = (async () => {
+        const exclusions = await fetchRecentDailyExclusions(playDate, category);
         const generated = await generateDailyClash({
           playDate,
           category,
           spotifyClientId: process.env.SPOTIFY_CLIENT_ID?.trim(),
           spotifyClientSecret: process.env.SPOTIFY_CLIENT_SECRET?.trim(),
+          excludeSongKeys: exclusions.excludeSongKeys,
+          excludeTrackIds: exclusions.excludeTrackIds,
+          avoidArtistKeys: exclusions.avoidArtistKeys,
+          deprioritizeArtistKeys: exclusions.deprioritizeArtistKeys,
         });
 
         setMemoryCache(cacheKey, {
