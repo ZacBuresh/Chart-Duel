@@ -35,7 +35,11 @@ export type AppFeatureName =
   | 'tutorial_complete'
   | 'feedback_open'
   | 'feedback_submit'
-  | 'language_change';
+  | 'language_change'
+  | 'pwa_install_prompt_shown'
+  | 'pwa_install_prompt_click'
+  | 'pwa_install_accepted'
+  | 'pwa_install_dismissed';
 
 export interface SubmitFeedbackInput {
   topic: FeedbackTopic;

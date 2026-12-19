@@ -6,6 +6,7 @@ import { Link, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import {
   Calendar,
   CheckCircle2,
+  Clock,
   Eye,
   Flame,
   Heart,
@@ -23,14 +24,17 @@ import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
 import { HowToPlayModal } from '@/components/chart-duel/how-to-play-modal';
 import { LanguageSelector } from '@/components/chart-duel/language-selector';
 import { useI18n } from '@/i18n';
+import { useMidnightCountdown } from '../../hooks/useMidnightCountdown';
 import { scalePx, useViewport } from '../../hooks/useViewport';
 import { trackFeatureUsed } from '../../services/monitoring';
 import {
   clearAllDailyDuelStates,
+  getActivePlayStreak,
   loadActiveChartRunState,
   loadAllDailyDuelStates,
   loadChartRunStats,
   resetDailyPlaysAndOnboarding,
+  type ActivePlayStreak,
   type PersistedDailyDuelState,
 } from '../../services/storage';
 import {
@@ -409,7 +413,11 @@ export default function HomeScreen() {
   const { isDesktop, isReady, scale, stageMaxWidth } = useViewport();
   const { reset } = useLocalSearchParams<{ reset?: string }>();
   const [selectedCategory, setSelectedCategory] = useState<DuelCategory>(DEFAULT_CATEGORY);
-  const [todayDate, setTodayDate] = useState<string>(() => getLocalIsoDate());
+  // Defer reading local calendar date on web until post-hydration effect so static SSR HTML
+  // (built on a different day/timezone) always matches the client hydration pass (CHART-DUEL-8).
+  const [todayDate, setTodayDate] = useState<string | null>(() =>
+    Platform.OS === 'web' ? null : getLocalIsoDate()
+  );
   const [savedRuns, setSavedRuns] = useState<
     Record<DuelCategory, PersistedDailyDuelState | null>
   >(() => ({
@@ -420,8 +428,20 @@ export default function HomeScreen() {
   }));
   const [chartRunHighScore, setChartRunHighScore] = useState(0);
   const [isChartRunInProgress, setIsChartRunInProgress] = useState(false);
+  const [playStreak, setPlayStreak] = useState<ActivePlayStreak>({
+    streakDays: 0,
+    playedToday: false,
+  });
   const [showHelp, setShowHelp] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+
+  const handleMidnightRollover = useCallback((nextIsoDate: string) => {
+    setTodayDate(nextIsoDate);
+    setSavedRuns(loadAllDailyDuelStates(nextIsoDate));
+    setPlayStreak(getActivePlayStreak(nextIsoDate));
+  }, []);
+
+  const midnightCountdown = useMidnightCountdown(true, handleMidnightRollover);
 
   useFocusEffect(
     useCallback(() => {
@@ -433,6 +453,7 @@ export default function HomeScreen() {
       }
       setTodayDate(currentDate);
       setSavedRuns(loadAllDailyDuelStates(currentDate));
+      setPlayStreak(getActivePlayStreak(currentDate));
       setChartRunHighScore(loadChartRunStats().highScore);
       const activeRun = loadActiveChartRunState();
       setIsChartRunInProgress(Boolean(activeRun && activeRun.hearts > 0 && activeRun.roundsPlayed > 0));
@@ -451,6 +472,7 @@ export default function HomeScreen() {
       if (currentDate !== todayDate) {
         setTodayDate(currentDate);
         setSavedRuns(loadAllDailyDuelStates(currentDate));
+        setPlayStreak(getActivePlayStreak(currentDate));
       }
     };
 
@@ -463,7 +485,7 @@ export default function HomeScreen() {
   }, [todayDate]);
 
   const totalCards = 10;
-  const formattedDate = formatIsoDate(todayDate);
+  const formattedDate = todayDate ? formatIsoDate(todayDate) : '\u00A0';
   const selectedCategoryCopy = t.categories[selectedCategory];
   const selectedStyle = CATEGORY_BADGE_STYLES[selectedCategory];
   const savedRun = savedRuns[selectedCategory];
@@ -613,21 +635,65 @@ export default function HomeScreen() {
                   </View>
 
                   <View style={{ marginTop: scalePx(4, scale, 2, 8) }}>
-                    <Text
-                      style={{
-                        fontSize: scalePx(34, scale, 26, 44),
-                        lineHeight: scalePx(40, scale, 31, 50),
-                      }}
-                      className="font-black text-white">
-                      {t.home.dailyDuelTitle(selectedCategoryCopy.label)}
-                    </Text>
-                    <View className="mt-2 flex-row items-center gap-2">
-                      <Calendar size={scalePx(16, scale, 14, 18)} color="#94A3B8" />
-                      <Text
-                        style={{ fontSize: scalePx(15, scale, 13, 17) }}
-                        className="font-semibold text-slate-400">
-                        {formattedDate}
-                      </Text>
+                    <View className="flex-row items-start justify-between gap-3">
+                      <View className="min-w-0 flex-1">
+                        <Text
+                          style={{
+                            fontSize: scalePx(34, scale, 26, 44),
+                            lineHeight: scalePx(40, scale, 31, 50),
+                          }}
+                          className="font-black text-white">
+                          {t.home.dailyDuelTitle(selectedCategoryCopy.label)}
+                        </Text>
+                        <View className="mt-2 flex-row flex-wrap items-center gap-x-3 gap-y-1.5">
+                          <View className="flex-row items-center gap-2">
+                            <Calendar size={scalePx(16, scale, 14, 18)} color="#94A3B8" />
+                            <Text
+                              style={{ fontSize: scalePx(15, scale, 13, 17) }}
+                              className="font-semibold text-slate-400">
+                              {formattedDate}
+                            </Text>
+                          </View>
+                          {completedCount > 0 && midnightCountdown ? (
+                            <View className="flex-row items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/10 px-2.5 py-0.5">
+                              <Clock size={scalePx(13, scale, 12, 15)} color="#C4B5FD" />
+                              <Text
+                                style={{
+                                  fontSize: scalePx(13, scale, 12, 15),
+                                  fontVariant: ['tabular-nums'],
+                                }}
+                                className="font-mono font-bold text-violet-200">
+                                {t.home.nextDuelCountdown(midnightCountdown)}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      </View>
+
+                      {playStreak.streakDays > 0 ? (
+                        <View
+                          accessibilityLabel={t.home.streakDaysBadge(playStreak.streakDays)}
+                          style={{
+                            height: scalePx(42, scale, 36, 48),
+                            minWidth: scalePx(42, scale, 36, 48),
+                            paddingHorizontal: scalePx(10, scale, 8, 12),
+                          }}
+                          className={`shrink-0 flex-row items-center justify-center gap-0.5 rounded-full border ${
+                            playStreak.playedToday
+                              ? 'border-amber-400/60 bg-amber-500/15'
+                              : 'border-orange-400/70 bg-orange-500/15'
+                          }`}>
+                          <Text style={{ fontSize: scalePx(15, scale, 13, 17) }}>🔥</Text>
+                          <Text
+                            style={{
+                              fontSize: scalePx(15, scale, 13, 17),
+                              fontVariant: ['tabular-nums'],
+                            }}
+                            className="font-black text-amber-200">
+                            {playStreak.streakDays}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                     <Text
                       style={{
@@ -925,12 +991,45 @@ export default function HomeScreen() {
                 </View>
               </View>
 
-              <Text className="text-xl font-black text-white">
-                {t.home.dailyDuelTitle(selectedCategoryCopy.label)}
-              </Text>
-              <View className="mt-1 flex-row items-center gap-1.5">
-                <Calendar size={13} color="#94A3B8" />
-                <Text className="text-xs font-semibold text-slate-400">{formattedDate}</Text>
+              <View className="flex-row items-start justify-between gap-3">
+                <View className="min-w-0 flex-1">
+                  <Text className="text-xl font-black text-white">
+                    {t.home.dailyDuelTitle(selectedCategoryCopy.label)}
+                  </Text>
+                  <View className="mt-1 flex-row flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <View className="flex-row items-center gap-1.5">
+                      <Calendar size={13} color="#94A3B8" />
+                      <Text className="text-xs font-semibold text-slate-400">{formattedDate}</Text>
+                    </View>
+                    {completedCount > 0 && midnightCountdown ? (
+                      <View className="flex-row items-center gap-1 rounded-full border border-violet-400/30 bg-violet-500/10 px-2 py-0.5">
+                        <Clock size={11} color="#C4B5FD" />
+                        <Text
+                          style={{ fontVariant: ['tabular-nums'] }}
+                          className="font-mono text-[11px] font-bold text-violet-200">
+                          {t.home.nextDuelCountdown(midnightCountdown)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+
+                {playStreak.streakDays > 0 ? (
+                  <View
+                    accessibilityLabel={t.home.streakDaysBadge(playStreak.streakDays)}
+                    className={`h-9 min-w-[36px] shrink-0 flex-row items-center justify-center gap-0.5 rounded-full border px-2 ${
+                      playStreak.playedToday
+                        ? 'border-amber-400/60 bg-amber-500/15'
+                        : 'border-orange-400/70 bg-orange-500/15'
+                    }`}>
+                    <Text className="text-xs">🔥</Text>
+                    <Text
+                      style={{ fontVariant: ['tabular-nums'] }}
+                      className="text-xs font-black text-amber-200">
+                      {playStreak.streakDays}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
               <Text className="mt-2 text-sm leading-5 text-slate-300">
                 {isDailyCompleted

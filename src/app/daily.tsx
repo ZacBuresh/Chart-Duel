@@ -607,7 +607,7 @@ export default function DailyDuelScreen() {
         ? t.daily.loadErrorHttp(categoryLabel, loadErrorStatus)
         : t.daily.loadErrorFallback;
 
-  const activePlayDate = clash?.play_date ?? getLocalIsoDate();
+  const activePlayDate = clash?.play_date ?? (isHydrated ? getLocalIsoDate() : '');
 
   const completedCategories = useMemo(() => {
     const map = {} as Record<DuelCategory, boolean>;

@@ -12,6 +12,7 @@ import {
   tryRecoverStaleChunk,
 } from '@/components/chart-duel/stale-chunk-boundary';
 import { LanguageProvider } from '@/i18n';
+import { initPwaInstallCapture } from '../../hooks/usePwaInstallPrompt';
 import { useViewport } from '../../hooks/useViewport';
 import { initMonitoring } from '../../services/monitoring';
 
@@ -88,6 +89,11 @@ function RootLayout() {
     }
     document.documentElement.style.setProperty('--app-height', `${Math.round(viewportHeight)}px`);
   }, [isReady, viewportHeight]);
+
+  // Capture early PWA `beforeinstallprompt` events on web so the post-duel install banner can trigger them
+  useEffect(() => {
+    initPwaInstallCapture();
+  }, []);
 
   // Recover seamlessly if an overnight tab triggers a stale-chunk rejection outside render
   useEffect(() => {
