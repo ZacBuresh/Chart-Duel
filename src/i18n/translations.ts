@@ -79,6 +79,9 @@ export interface TranslationDictionary {
     statusDone: (formattedScore: string) => string;
     statusInProgress: (current: number, total: number) => string;
     statusReady: string;
+    streakDaysBadge: (days: number) => string;
+    streakKeepAliveHint: string;
+    nextDuelCountdown: (countdown: string) => string;
     dailyDuelTitle: (category: string) => string;
     completedDescription: (category: string) => string;
     readyDescription: (subtitle: string) => string;
@@ -219,6 +222,7 @@ export interface TranslationDictionary {
     headerCompleteShort: (playDate: string) => string;
     categoryLabel: (category: string) => string;
     lockNotice: string;
+    rankBadgeWord: string;
     finalScoreLabel: string;
     scoreLabel: string;
     accuracyLabel: string;
@@ -227,6 +231,14 @@ export interface TranslationDictionary {
     duelsCount: (correct: number, total: number) => string;
     avgSpeedLabel: string;
     perCardLabel: string;
+    streakLabel: string;
+    streakDaysValue: (days: number) => string;
+    streakKeepGoingHint: string;
+    nextDuelLabel: string;
+    nextDuelResetHint: string;
+    rankHistoryTitle: string;
+    rankHistoryTotal: (count: number) => string;
+    rankHistoryYAxis: string;
     timelineTitle: string;
     inspectCardA11y: (cardNumber: number) => string;
     copiedToast: string;
@@ -261,12 +273,18 @@ export interface TranslationDictionary {
     hitLabel: string;
     mobileTeaserTitle: string;
     mobileTeaserBody: string;
+    installPromptTitle: string;
+    installPromptBody: string;
+    installPromptButton: string;
+    installPromptIosHint: string;
+    installPromptDismissA11y: string;
     reportFeedbackButton: string;
     shareModalMessage: (params: {
       category: string;
       formattedScore: string;
       rankLabel: string;
       emojiRow: string;
+      playStreakDays?: number;
     }) => string;
     shareViewMessage: (params: {
       playDate: string;
@@ -536,7 +554,10 @@ const en: TranslationDictionary = {
     statusDone: (formattedScore) => `DONE • ${formattedScore} PTS`,
     statusInProgress: (current, total) => `Card ${current}/${total}`,
     statusReady: 'Ready to Play',
-    dailyDuelTitle: (category) => `Daily Duel — ${category}`,
+    streakDaysBadge: (days) => `${days}-Day Streak`,
+    streakKeepAliveHint: 'Play today to keep it',
+    nextDuelCountdown: (countdown) => `Next daily in ${countdown}`,
+    dailyDuelTitle: (category) => `Daily Duel - ${category}`,
     completedDescription: (category) =>
       `You completed today’s ${category} run. Replays are locked until tomorrow, but you can inspect every matchup.`,
     readyDescription: (subtitle) =>
@@ -718,6 +739,7 @@ const en: TranslationDictionary = {
     headerCompleteShort: (playDate) => `Daily Clash Complete • ${playDate}`,
     categoryLabel: (category) => `Category: ${category}`,
     lockNotice: '1 Run Per Category/Day • Locked Until Tomorrow',
+    rankBadgeWord: 'Rank',
     finalScoreLabel: 'Final Score',
     scoreLabel: 'Score',
     accuracyLabel: 'Accuracy',
@@ -726,6 +748,14 @@ const en: TranslationDictionary = {
     duelsCount: (correct, total) => `${correct}/${total} duels`,
     avgSpeedLabel: 'Avg Speed',
     perCardLabel: 'per card',
+    streakLabel: 'Daily Streak',
+    streakDaysValue: (days) => (days === 1 ? '1 day' : `${days} days`),
+    streakKeepGoingHint: 'Come back tomorrow to extend it',
+    nextDuelLabel: 'Next Daily Duel',
+    nextDuelResetHint: 'Fresh charts at midnight',
+    rankHistoryTitle: 'Career Daily Ranks',
+    rankHistoryTotal: (count) => (count === 1 ? '1 duel' : `${count} duels`),
+    rankHistoryYAxis: 'Runs',
     timelineTitle: 'Deck Timeline • Tap a Card to Inspect',
     inspectCardA11y: (cardNumber) => `Inspect card ${cardNumber}`,
     copiedToast: 'Copied to clipboard!',
@@ -762,9 +792,17 @@ const en: TranslationDictionary = {
     mobileTeaserTitle: 'Mobile Sneak Peek',
     mobileTeaserBody:
       'Coming Soon to iOS & Android: Unlock Daily Re-Run Tokens, Multiplier Shields 🛡️, and 1-Tap Save to Playlist!',
+    installPromptTitle: 'Save Chart Duel to Your Home Screen',
+    installPromptBody: 'Launch tomorrow’s daily duel in 1 tap so you never lose your 🔥 streak.',
+    installPromptButton: 'Add to Home Screen',
+    installPromptIosHint: 'Tap Share (↑) in Safari, then choose “Add to Home Screen”.',
+    installPromptDismissA11y: 'Dismiss Add to Home Screen prompt',
     reportFeedbackButton: 'Report Song / Send Feedback',
-    shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
-      `Chart Duel Daily ⚡ [${category}]\nScore: ${formattedScore} (${rankLabel})\n${emojiRow}\nPlay at: https://chartduelgame.com`,
+    shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow, playStreakDays }) => {
+      const streakLine =
+        playStreakDays && playStreakDays >= 1 ? `🔥 ${playStreakDays}-Day Streak\n` : '';
+      return `Chart Duel Daily ⚡ [${category}]\nScore: ${formattedScore} (${rankLabel})\n${streakLine}${emojiRow}\nPlay at: https://chartduelgame.com`;
+    },
     shareViewMessage: ({ playDate, themeTitle, formattedScore, correctCount, total, squares }) =>
       `Chart Duel • ${playDate}\n${themeTitle}\nScore: ${formattedScore} / 10,000 (${correctCount}/${total})\n${squares}`,
   },
@@ -1073,7 +1111,10 @@ const es: TranslationDictionary = {
     statusDone: (formattedScore) => `HECHO • ${formattedScore} PTS`,
     statusInProgress: (current, total) => `Carta ${current}/${total}`,
     statusReady: 'Listo para jugar',
-    dailyDuelTitle: (category) => `Duelo diario — ${category}`,
+    streakDaysBadge: (days) => (days === 1 ? 'Racha de 1 día' : `Racha de ${days} días`),
+    streakKeepAliveHint: 'Juega hoy para mantenerla',
+    nextDuelCountdown: (countdown) => `Próximo en ${countdown}`,
+    dailyDuelTitle: (category) => `Duelo diario - ${category}`,
     completedDescription: (category) =>
       `Completaste la partida de ${category} de hoy. Las repeticiones están bloqueadas hasta mañana, pero puedes revisar cada duelo.`,
     readyDescription: (subtitle) =>
@@ -1256,6 +1297,7 @@ const es: TranslationDictionary = {
     headerCompleteShort: (playDate) => `Choque diario completado • ${playDate}`,
     categoryLabel: (category) => `Categoría: ${category}`,
     lockNotice: '1 partida por categoría/día • Bloqueado hasta mañana',
+    rankBadgeWord: 'Rango',
     finalScoreLabel: 'Puntuación final',
     scoreLabel: 'Puntos',
     accuracyLabel: 'Precisión',
@@ -1264,6 +1306,14 @@ const es: TranslationDictionary = {
     duelsCount: (correct, total) => `${correct}/${total} duelos`,
     avgSpeedLabel: 'Tiempo medio',
     perCardLabel: 'por carta',
+    streakLabel: 'Racha diaria',
+    streakDaysValue: (days) => (days === 1 ? '1 día' : `${days} días`),
+    streakKeepGoingHint: 'Vuelve mañana para mantenerla',
+    nextDuelLabel: 'Próximo duelo',
+    nextDuelResetHint: 'Nuevos duelos a medianoche',
+    rankHistoryTitle: 'Historial de rangos',
+    rankHistoryTotal: (count) => (count === 1 ? '1 duelo' : `${count} duelos`),
+    rankHistoryYAxis: 'Veces',
     timelineTitle: 'Resumen del mazo • Toca una carta para revisar',
     inspectCardA11y: (cardNumber) => `Revisar carta ${cardNumber}`,
     copiedToast: '¡Copiado al portapapeles!',
@@ -1300,9 +1350,19 @@ const es: TranslationDictionary = {
     mobileTeaserTitle: 'Adelanto móvil',
     mobileTeaserBody:
       'Próximamente en iOS y Android: desbloquea fichas de repetición diaria, escudos de multiplicador 🛡️ y guardado en 1 toque en tu lista de reproducción.',
+    installPromptTitle: 'Guarda Chart Duel en tu pantalla de inicio',
+    installPromptBody: 'Abre el duelo diario de mañana en 1 toque para no perder tu 🔥 racha.',
+    installPromptButton: 'Añadir a inicio',
+    installPromptIosHint: 'Toca Compartir (↑) en Safari y elige «Añadir a pantalla de inicio».',
+    installPromptDismissA11y: 'Cerrar aviso de añadir a pantalla de inicio',
     reportFeedbackButton: 'Reportar canción o enviar comentarios',
-    shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
-      `Chart Duel Diario ⚡ [${category}]\nPuntuación: ${formattedScore} (${rankLabel})\n${emojiRow}\nJuega en: https://chartduelgame.com`,
+    shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow, playStreakDays }) => {
+      const streakLine =
+        playStreakDays && playStreakDays >= 1
+          ? `🔥 ${playStreakDays === 1 ? 'Racha de 1 día' : `Racha de ${playStreakDays} días`}\n`
+          : '';
+      return `Chart Duel Diario ⚡ [${category}]\nPuntuación: ${formattedScore} (${rankLabel})\n${streakLine}${emojiRow}\nJuega en: https://chartduelgame.com`;
+    },
     shareViewMessage: ({ playDate, themeTitle, formattedScore, correctCount, total, squares }) =>
       `Chart Duel • ${playDate}\n${themeTitle}\nPuntuación: ${formattedScore} / 10.000 (${correctCount}/${total})\n${squares}`,
   },
@@ -1616,7 +1676,10 @@ const fr: TranslationDictionary = {
     statusDone: (formattedScore) => `TERMINÉ • ${formattedScore} PTS`,
     statusInProgress: (current, total) => `Carte ${current}/${total}`,
     statusReady: 'Prêt à jouer',
-    dailyDuelTitle: (category) => `Duel quotidien — ${category}`,
+    streakDaysBadge: (days) => (days === 1 ? 'Série de 1 jour' : `Série de ${days} jours`),
+    streakKeepAliveHint: "Joue aujourd'hui pour la garder",
+    nextDuelCountdown: (countdown) => `Prochain dans ${countdown}`,
+    dailyDuelTitle: (category) => `Duel quotidien - ${category}`,
     completedDescription: (category) =>
       `Vous avez terminé le duel ${category} du jour. Les nouvelles parties sont verrouillées jusqu'à demain, mais vous pouvez consulter chaque duel.`,
     readyDescription: (subtitle) =>
@@ -1799,6 +1862,7 @@ const fr: TranslationDictionary = {
     headerCompleteShort: (playDate) => `Duel du jour terminé • ${playDate}`,
     categoryLabel: (category) => `Catégorie : ${category}`,
     lockNotice: "1 partie par catégorie/jour • Verrouillé jusqu'à demain",
+    rankBadgeWord: 'Rang',
     finalScoreLabel: 'Score final',
     scoreLabel: 'Score',
     accuracyLabel: 'Précision',
@@ -1807,6 +1871,14 @@ const fr: TranslationDictionary = {
     duelsCount: (correct, total) => `${correct}/${total} duels`,
     avgSpeedLabel: 'Vitesse moy.',
     perCardLabel: 'par carte',
+    streakLabel: 'Série quotidienne',
+    streakDaysValue: (days) => (days === 1 ? '1 jour' : `${days} jours`),
+    streakKeepGoingHint: 'Revenez demain pour la prolonger',
+    nextDuelLabel: 'Prochain duel',
+    nextDuelResetHint: 'Nouveaux titres à minuit',
+    rankHistoryTitle: 'Historique des rangs',
+    rankHistoryTotal: (count) => (count === 1 ? '1 duel' : `${count} duels`),
+    rankHistoryYAxis: 'Duels',
     timelineTitle: 'Chronologie des cartes • Touchez une carte pour voir',
     inspectCardA11y: (cardNumber) => `Voir la carte ${cardNumber}`,
     copiedToast: 'Copié dans le presse-papiers !',
@@ -1843,9 +1915,20 @@ const fr: TranslationDictionary = {
     mobileTeaserTitle: 'Aperçu mobile',
     mobileTeaserBody:
       'Bientôt sur iOS et Android : débloquez des jetons de reprise quotidiens, des boucliers de multiplicateur 🛡️ et la sauvegarde en 1 clic vers votre liste de lecture !',
+    installPromptTitle: "Ajouter Chart Duel à l'écran d'accueil",
+    installPromptBody:
+      'Lancez le duel de demain en 1 clic pour ne jamais perdre votre 🔥 série.',
+    installPromptButton: "Ajouter à l'écran d'accueil",
+    installPromptIosHint: "Touchez Partager (↑) dans Safari, puis « Sur l'écran d'accueil ».",
+    installPromptDismissA11y: "Fermer la suggestion d'ajout à l'écran d'accueil",
     reportFeedbackButton: 'Signaler un titre ou envoyer un avis',
-    shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow }) =>
-      `Chart Duel Quotidien ⚡ [${category}]\nScore : ${formattedScore} (${rankLabel})\n${emojiRow}\nJouez sur : https://chartduelgame.com`,
+    shareModalMessage: ({ category, formattedScore, rankLabel, emojiRow, playStreakDays }) => {
+      const streakLine =
+        playStreakDays && playStreakDays >= 1
+          ? `🔥 ${playStreakDays === 1 ? 'Série de 1 jour' : `Série de ${playStreakDays} jours`}\n`
+          : '';
+      return `Chart Duel Quotidien ⚡ [${category}]\nScore : ${formattedScore} (${rankLabel})\n${streakLine}${emojiRow}\nJouez sur : https://chartduelgame.com`;
+    },
     shareViewMessage: ({ playDate, themeTitle, formattedScore, correctCount, total, squares }) =>
       `Chart Duel • ${playDate}\n${themeTitle}\nScore : ${formattedScore} / 10 000 (${correctCount}/${total})\n${squares}`,
   },

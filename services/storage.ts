@@ -1,5 +1,11 @@
 import type { FriendDuelCardSubmission } from './types';
-import { CHART_RUN_MAX_HEARTS, clampCombo, MAX_SCORE } from './scoring';
+import {
+  CHART_RUN_MAX_HEARTS,
+  clampCombo,
+  getRankGrade,
+  MAX_SCORE,
+  type RankGrade,
+} from './scoring';
 import {
   DEFAULT_CATEGORY,
   DUEL_CATEGORIES,
@@ -56,12 +62,30 @@ export interface RetentionPlayResult {
   isFirstCompletionToday: boolean;
 }
 
+export interface ActivePlayStreak {
+  streakDays: number;
+  playedToday: boolean;
+}
+
+export const DAILY_RANK_GRADES: readonly RankGrade[] = ['S', 'A', 'B', 'C', 'D', 'F'];
+
+export interface DailyRankHistory {
+  counts: Record<RankGrade, number>;
+  totalCompleted: number;
+}
+
+interface PersistedDailyRankHistory {
+  runs: Record<string, RankGrade>;
+}
+
 const DAILY_DUEL_KEY_PREFIX = 'chart_duel_daily_';
 const AUDIO_PREFS_KEY = 'chart_duel_audio_prefs';
 const LANGUAGE_PREF_KEY = 'chart_duel_language';
 const RETENTION_PROFILE_KEY = 'chart_duel_retention';
 const ANON_USER_ID_KEY = 'chart_duel_anon_id';
 const FIRST_DUEL_HELP_SEEN_KEY = 'chart_duel_first_duel_help_seen';
+const PWA_INSTALL_PROMPT_DISMISSED_KEY = 'chart_duel_pwa_prompt_dismissed';
+const DAILY_RANK_HISTORY_KEY = 'chart_duel_daily_rank_history';
 const CHART_RUN_STATS_KEY = 'chart_duel_chart_run_stats';
 const CHART_RUN_RECENT_TRACKS_KEY = 'chart_duel_chart_run_recent_tracks';
 const CHART_RUN_ACTIVE_RUN_KEY = 'chart_duel_chart_run_active';
@@ -72,6 +96,8 @@ export const CHART_RUN_RECENT_TRACKS_LIMIT = 450;
 export const DEFAULT_AUDIO_VOLUME = 0.5;
 
 let firstDuelHelpSeenMemory = false;
+let pwaInstallPromptDismissedMemory = false;
+let dailyRankHistoryRunsMemory: Record<string, RankGrade> | null = null;
 let chartRunStatsMemory: ChartRunStats | null = null;
 let chartRunRecentTracksMemory: string[] | null = null;
 let chartRunActiveStateMemory: PersistedChartRunState | null = null;
@@ -264,9 +290,11 @@ export function clearAllDailyDuelStates(playDate: string): void {
 export function resetDailyPlaysAndOnboarding(): void {
   firstDuelHelpSeenMemory = false;
   chartRunActiveStateMemory = null;
+  dailyRankHistoryRunsMemory = null;
   removeStorageItem(FIRST_DUEL_HELP_SEEN_KEY);
   removeStorageItem(RETENTION_PROFILE_KEY);
   removeStorageItem(CHART_RUN_ACTIVE_RUN_KEY);
+  removeStorageItem(DAILY_RANK_HISTORY_KEY);
 
   const storage = getBrowserLocalStorage();
   if (!storage) return;
@@ -415,6 +443,21 @@ export function diffCalendarDays(fromIsoDate: string, toIsoDate: string): number
   return Math.max(0, Math.round((toMs - fromMs) / 86_400_000));
 }
 
+export function isPwaInstallPromptDismissed(): boolean {
+  if (pwaInstallPromptDismissedMemory) return true;
+  const saved = getStorageItem<boolean>(PWA_INSTALL_PROMPT_DISMISSED_KEY);
+  if (saved === true) {
+    pwaInstallPromptDismissedMemory = true;
+    return true;
+  }
+  return false;
+}
+
+export function dismissPwaInstallPrompt(): void {
+  pwaInstallPromptDismissedMemory = true;
+  setStorageItem(PWA_INSTALL_PROMPT_DISMISSED_KEY, true);
+}
+
 export function loadRetentionProfile(): RetentionProfile | null {
   const parsed = getStorageItem<Partial<RetentionProfile>>(RETENTION_PROFILE_KEY);
   if (!parsed || typeof parsed !== 'object') return null;
@@ -504,6 +547,139 @@ export function recordRetentionVisit(todayDate: string): RetentionVisitResult {
     isNewUser,
     daysSinceFirstSeen,
   };
+}
+
+function isValidRankGrade(value: unknown): value is RankGrade {
+  return (
+    value === 'S' ||
+    value === 'A' ||
+    value === 'B' ||
+    value === 'C' ||
+    value === 'D' ||
+    value === 'F'
+  );
+}
+
+function summarizeRankRuns(runs: Record<string, RankGrade>): DailyRankHistory {
+  const counts: Record<RankGrade, number> = {
+    S: 0,
+    A: 0,
+    B: 0,
+    C: 0,
+    D: 0,
+    F: 0,
+  };
+  let totalCompleted = 0;
+
+  for (const grade of Object.values(runs)) {
+    if (isValidRankGrade(grade)) {
+      counts[grade] += 1;
+      totalCompleted += 1;
+    }
+  }
+
+  return { counts, totalCompleted };
+}
+
+function loadAndBackfillDailyRankRuns(): Record<string, RankGrade> {
+  const parsed = getStorageItem<Partial<PersistedDailyRankHistory>>(DAILY_RANK_HISTORY_KEY);
+  const runs: Record<string, RankGrade> = {};
+
+  if (parsed && parsed.runs && typeof parsed.runs === 'object') {
+    for (const [key, grade] of Object.entries(parsed.runs)) {
+      if (isValidRankGrade(grade)) {
+        runs[key] = grade;
+      }
+    }
+  } else if (dailyRankHistoryRunsMemory) {
+    Object.assign(runs, dailyRankHistoryRunsMemory);
+  }
+
+  // Backfill any previously completed Daily Duel entries already saved in localStorage
+  // so returning players immediately see their existing career rank distribution.
+  let didBackfill = false;
+  const storage = getBrowserLocalStorage();
+  if (storage) {
+    try {
+      for (let i = 0; i < storage.length; i += 1) {
+        const storageKey = storage.key(i);
+        if (!storageKey || !storageKey.startsWith(DAILY_DUEL_KEY_PREFIX)) continue;
+
+        const raw = storage.getItem(storageKey);
+        if (!raw) continue;
+        const entry = JSON.parse(raw) as Partial<PersistedDailyDuelState> | null;
+        if (!entry || entry.completed !== true || typeof entry.score !== 'number') continue;
+
+        const suffix = storageKey.slice(DAILY_DUEL_KEY_PREFIX.length);
+        const [datePart, categoryPart] = suffix.split('_');
+        const playDate =
+          typeof entry.playDate === 'string' && ISO_DATE_PATTERN.test(entry.playDate)
+            ? entry.playDate
+            : ISO_DATE_PATTERN.test(datePart ?? '')
+              ? datePart
+              : null;
+        if (!playDate) continue;
+
+        const category = parseDuelCategory(entry.category ?? categoryPart ?? DEFAULT_CATEGORY);
+        const runKey = `${playDate}:${category}`;
+        if (runs[runKey]) continue;
+
+        const results = Array.isArray(entry.results)
+          ? entry.results.filter(isValidOutcome)
+          : [];
+        const correctCount = results.filter((outcome) => outcome === 'correct').length;
+        const totalCards = results.length > 0 ? results.length : 10;
+        runs[runKey] = getRankGrade(entry.score, correctCount, totalCards);
+        didBackfill = true;
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+
+  dailyRankHistoryRunsMemory = runs;
+  if (didBackfill || !parsed) {
+    setStorageItem<PersistedDailyRankHistory>(DAILY_RANK_HISTORY_KEY, { runs });
+  }
+
+  return runs;
+}
+
+export function loadDailyRankHistory(): DailyRankHistory {
+  return summarizeRankRuns(loadAndBackfillDailyRankRuns());
+}
+
+export function recordDailyRankResult(input: {
+  playDate: string;
+  category: DuelCategory;
+  grade: RankGrade;
+}): DailyRankHistory {
+  const runs = loadAndBackfillDailyRankRuns();
+  if (ISO_DATE_PATTERN.test(input.playDate) && isValidRankGrade(input.grade)) {
+    const runKey = `${input.playDate}:${input.category}`;
+    if (runs[runKey] !== input.grade) {
+      runs[runKey] = input.grade;
+      dailyRankHistoryRunsMemory = runs;
+      setStorageItem<PersistedDailyRankHistory>(DAILY_RANK_HISTORY_KEY, { runs });
+    }
+  }
+  return summarizeRankRuns(runs);
+}
+
+export function getActivePlayStreak(todayDate: string): ActivePlayStreak {
+  const profile = loadRetentionProfile();
+  if (!profile || !profile.lastPlayDate || profile.playStreakDays <= 0) {
+    return { streakDays: 0, playedToday: false };
+  }
+
+  const daysSinceLastPlay = diffCalendarDays(profile.lastPlayDate, todayDate);
+  if (daysSinceLastPlay === 0) {
+    return { streakDays: profile.playStreakDays, playedToday: true };
+  }
+  if (daysSinceLastPlay === 1) {
+    return { streakDays: profile.playStreakDays, playedToday: false };
+  }
+  return { streakDays: 0, playedToday: false };
 }
 
 export function recordRetentionDuelCompleted(playDate: string): RetentionPlayResult {

@@ -11,6 +11,7 @@ import {
   calculateCardScore,
   CARD_DURATION_MS,
   COMBO_STEP,
+  getRankGrade,
   INITIAL_COMBO,
   MAX_COMBO,
   MAX_SCORE,
@@ -19,6 +20,7 @@ import {
 import {
   loadAllDailyDuelStates,
   loadDailyDuelState,
+  recordDailyRankResult,
   saveDailyDuelState,
   type DuelGuess,
   type DuelOutcome,
@@ -402,6 +404,15 @@ export function useDailyDuel(
         completed: isCompleted,
         updatedAt: new Date().toISOString(),
       });
+
+      if (isCompleted) {
+        const finalCorrectCount = nextResults.filter((item) => item === 'correct').length;
+        recordDailyRankResult({
+          playDate: playDateRef.current,
+          category: categoryRef.current,
+          grade: getRankGrade(nextScore, finalCorrectCount, matchups.length),
+        });
+      }
 
       clearFeedbackTimeout();
       feedbackTimeoutRef.current = setTimeout(() => {
