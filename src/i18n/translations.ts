@@ -110,6 +110,9 @@ export interface TranslationDictionary {
     feedbackBannerAction: string;
     privacyLinkLabel: string;
     privacyLinkA11y: string;
+    followChartDuelLabel: string;
+    socialOpenA11y: (platform: string, handle: string) => string;
+    scrollDownA11y: string;
   };
   daily: {
     backToHomeA11y: string;
@@ -232,13 +235,12 @@ export interface TranslationDictionary {
     avgSpeedLabel: string;
     perCardLabel: string;
     streakLabel: string;
-    streakDaysValue: (days: number) => string;
-    streakKeepGoingHint: string;
+    streakBadgeLabel: (days: number) => string;
     nextDuelLabel: string;
-    nextDuelResetHint: string;
     rankHistoryTitle: string;
     rankHistoryTotal: (count: number) => string;
     rankHistoryYAxis: string;
+    rankHistoryEmptyHint: string;
     timelineTitle: string;
     inspectCardA11y: (cardNumber: number) => string;
     copiedToast: string;
@@ -254,6 +256,12 @@ export interface TranslationDictionary {
     homeButton: string;
     switchCategoryTitle: string;
     switchCategoryA11y: (category: string) => string;
+    moreDailyGamesTitle: string;
+    moreDailyGamesBadge: string;
+    moreDailyGamesPlayCta: string;
+    moreDailyGamesPrevA11y: string;
+    moreDailyGamesNextA11y: string;
+    moreDailyGamesOpenA11y: (gameName: string) => string;
     roundBreakdownTitle: string;
     roundBreakdownShortTitle: string;
     tapRowToInspect: string;
@@ -271,8 +279,6 @@ export interface TranslationDictionary {
     answerHigherShort: string;
     answerLowerShort: string;
     hitLabel: string;
-    mobileTeaserTitle: string;
-    mobileTeaserBody: string;
     installPromptTitle: string;
     installPromptBody: string;
     installPromptButton: string;
@@ -590,6 +596,9 @@ const en: TranslationDictionary = {
     feedbackBannerAction: 'Write',
     privacyLinkLabel: 'About & Privacy',
     privacyLinkA11y: 'Read About Chart Duel and Privacy Policy',
+    followChartDuelLabel: 'Follow Chart Duel',
+    socialOpenA11y: (platform, handle) => `Follow Chart Duel on ${platform} (${handle})`,
+    scrollDownA11y: 'Scroll down for more',
   },
   daily: {
     backToHomeA11y: 'Back to Home',
@@ -749,13 +758,12 @@ const en: TranslationDictionary = {
     avgSpeedLabel: 'Avg Speed',
     perCardLabel: 'per card',
     streakLabel: 'Daily Streak',
-    streakDaysValue: (days) => (days === 1 ? '1 day' : `${days} days`),
-    streakKeepGoingHint: 'Come back tomorrow to extend it',
+    streakBadgeLabel: (days) => (days === 1 ? '1 day streak' : `${days} day streak`),
     nextDuelLabel: 'Next Daily Duel',
-    nextDuelResetHint: 'Fresh charts at midnight',
     rankHistoryTitle: 'Career Daily Ranks',
     rankHistoryTotal: (count) => (count === 1 ? '1 duel' : `${count} duels`),
     rankHistoryYAxis: 'Runs',
+    rankHistoryEmptyHint: 'Finish a Daily Duel to start tracking your S–F career ranks',
     timelineTitle: 'Deck Timeline • Tap a Card to Inspect',
     inspectCardA11y: (cardNumber) => `Inspect card ${cardNumber}`,
     copiedToast: 'Copied to clipboard!',
@@ -771,6 +779,12 @@ const en: TranslationDictionary = {
     homeButton: 'Home',
     switchCategoryTitle: "Switch Today's Category",
     switchCategoryA11y: (category) => `Switch to ${category} category`,
+    moreDailyGamesTitle: 'More Daily Games',
+    moreDailyGamesBadge: 'Try Next',
+    moreDailyGamesPlayCta: 'Play Free',
+    moreDailyGamesPrevA11y: 'Scroll previous daily games',
+    moreDailyGamesNextA11y: 'Scroll more daily games',
+    moreDailyGamesOpenA11y: (gameName) => `Play ${gameName} in a new tab`,
     roundBreakdownTitle: 'Round-by-Round Breakdown',
     roundBreakdownShortTitle: 'Round Breakdown',
     tapRowToInspect: 'Tap row to inspect',
@@ -789,9 +803,6 @@ const en: TranslationDictionary = {
     answerHigherShort: 'MORE',
     answerLowerShort: 'LESS',
     hitLabel: 'Hit',
-    mobileTeaserTitle: 'Mobile Sneak Peek',
-    mobileTeaserBody:
-      'Coming Soon to iOS & Android: Unlock Daily Re-Run Tokens, Multiplier Shields 🛡️, and 1-Tap Save to Playlist!',
     installPromptTitle: 'Save Chart Duel to Your Home Screen',
     installPromptBody: 'Launch tomorrow’s daily duel in 1 tap so you never lose your 🔥 streak.',
     installPromptButton: 'Add to Home Screen',
@@ -1148,6 +1159,9 @@ const es: TranslationDictionary = {
     feedbackBannerAction: 'Escribir',
     privacyLinkLabel: 'Acerca de y Privacidad',
     privacyLinkA11y: 'Leer información sobre Chart Duel y política de privacidad',
+    followChartDuelLabel: 'Sigue a Chart Duel',
+    socialOpenA11y: (platform, handle) => `Seguir a Chart Duel en ${platform} (${handle})`,
+    scrollDownA11y: 'Desliza hacia abajo para ver más',
   },
   daily: {
     backToHomeA11y: 'Volver al inicio',
@@ -1307,13 +1321,12 @@ const es: TranslationDictionary = {
     avgSpeedLabel: 'Tiempo medio',
     perCardLabel: 'por carta',
     streakLabel: 'Racha diaria',
-    streakDaysValue: (days) => (days === 1 ? '1 día' : `${days} días`),
-    streakKeepGoingHint: 'Vuelve mañana para mantenerla',
+    streakBadgeLabel: (days) => (days === 1 ? 'Racha de 1 día' : `Racha de ${days} días`),
     nextDuelLabel: 'Próximo duelo',
-    nextDuelResetHint: 'Nuevos duelos a medianoche',
     rankHistoryTitle: 'Historial de rangos',
     rankHistoryTotal: (count) => (count === 1 ? '1 duelo' : `${count} duelos`),
     rankHistoryYAxis: 'Veces',
+    rankHistoryEmptyHint: 'Completa un Duelo Diario para registrar tus rangos S–F',
     timelineTitle: 'Resumen del mazo • Toca una carta para revisar',
     inspectCardA11y: (cardNumber) => `Revisar carta ${cardNumber}`,
     copiedToast: '¡Copiado al portapapeles!',
@@ -1329,6 +1342,12 @@ const es: TranslationDictionary = {
     homeButton: 'Inicio',
     switchCategoryTitle: 'Cambiar categoría de hoy',
     switchCategoryA11y: (category) => `Cambiar a la categoría ${category}`,
+    moreDailyGamesTitle: 'Más juegos diarios',
+    moreDailyGamesBadge: 'Siguiente',
+    moreDailyGamesPlayCta: 'Jugar gratis',
+    moreDailyGamesPrevA11y: 'Ver juegos diarios anteriores',
+    moreDailyGamesNextA11y: 'Ver más juegos diarios',
+    moreDailyGamesOpenA11y: (gameName) => `Jugar ${gameName} en una nueva pestaña`,
     roundBreakdownTitle: 'Desglose ronda por ronda',
     roundBreakdownShortTitle: 'Desglose de rondas',
     tapRowToInspect: 'Toca para revisar',
@@ -1347,9 +1366,6 @@ const es: TranslationDictionary = {
     answerHigherShort: 'MÁS',
     answerLowerShort: 'MENOS',
     hitLabel: 'Acierto',
-    mobileTeaserTitle: 'Adelanto móvil',
-    mobileTeaserBody:
-      'Próximamente en iOS y Android: desbloquea fichas de repetición diaria, escudos de multiplicador 🛡️ y guardado en 1 toque en tu lista de reproducción.',
     installPromptTitle: 'Guarda Chart Duel en tu pantalla de inicio',
     installPromptBody: 'Abre el duelo diario de mañana en 1 toque para no perder tu 🔥 racha.',
     installPromptButton: 'Añadir a inicio',
@@ -1713,6 +1729,9 @@ const fr: TranslationDictionary = {
     feedbackBannerAction: 'Écrire',
     privacyLinkLabel: 'À propos et Confidentialité',
     privacyLinkA11y: 'Consulter la page À propos et la politique de confidentialité de Chart Duel',
+    followChartDuelLabel: 'Suivre Chart Duel',
+    socialOpenA11y: (platform, handle) => `Suivre Chart Duel sur ${platform} (${handle})`,
+    scrollDownA11y: 'Faites défiler vers le bas pour voir plus',
   },
   daily: {
     backToHomeA11y: "Retour à l'accueil",
@@ -1872,13 +1891,12 @@ const fr: TranslationDictionary = {
     avgSpeedLabel: 'Vitesse moy.',
     perCardLabel: 'par carte',
     streakLabel: 'Série quotidienne',
-    streakDaysValue: (days) => (days === 1 ? '1 jour' : `${days} jours`),
-    streakKeepGoingHint: 'Revenez demain pour la prolonger',
+    streakBadgeLabel: (days) => (days === 1 ? 'Série de 1 jour' : `Série de ${days} jours`),
     nextDuelLabel: 'Prochain duel',
-    nextDuelResetHint: 'Nouveaux titres à minuit',
     rankHistoryTitle: 'Historique des rangs',
     rankHistoryTotal: (count) => (count === 1 ? '1 duel' : `${count} duels`),
     rankHistoryYAxis: 'Duels',
+    rankHistoryEmptyHint: 'Terminez un Duel Quotidien pour suivre vos rangs S–F',
     timelineTitle: 'Chronologie des cartes • Touchez une carte pour voir',
     inspectCardA11y: (cardNumber) => `Voir la carte ${cardNumber}`,
     copiedToast: 'Copié dans le presse-papiers !',
@@ -1894,6 +1912,12 @@ const fr: TranslationDictionary = {
     homeButton: 'Accueil',
     switchCategoryTitle: 'Changer la catégorie du jour',
     switchCategoryA11y: (category) => `Passer à la catégorie ${category}`,
+    moreDailyGamesTitle: 'Plus de jeux quotidiens',
+    moreDailyGamesBadge: 'À tester',
+    moreDailyGamesPlayCta: 'Jouer gratuit',
+    moreDailyGamesPrevA11y: 'Voir les jeux précédents',
+    moreDailyGamesNextA11y: 'Voir plus de jeux quotidiens',
+    moreDailyGamesOpenA11y: (gameName) => `Jouer à ${gameName} dans un nouvel onglet`,
     roundBreakdownTitle: 'Détail manche par manche',
     roundBreakdownShortTitle: 'Détail des manches',
     tapRowToInspect: 'Touchez pour voir',
@@ -1912,9 +1936,6 @@ const fr: TranslationDictionary = {
     answerHigherShort: 'PLUS',
     answerLowerShort: 'MOINS',
     hitLabel: 'Réussi',
-    mobileTeaserTitle: 'Aperçu mobile',
-    mobileTeaserBody:
-      'Bientôt sur iOS et Android : débloquez des jetons de reprise quotidiens, des boucliers de multiplicateur 🛡️ et la sauvegarde en 1 clic vers votre liste de lecture !',
     installPromptTitle: "Ajouter Chart Duel à l'écran d'accueil",
     installPromptBody:
       'Lancez le duel de demain en 1 clic pour ne jamais perdre votre 🔥 série.',

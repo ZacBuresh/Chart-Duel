@@ -66,3 +66,106 @@ body {
     scrollbar-color: #334155 transparent;
   }
 }
+
+.cd-carousel-track {
+  scrollbar-width: none;
+}
+
+.cd-carousel-track::-webkit-scrollbar {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cd-carousel-track {
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+  }
+
+  .cd-carousel-track::-webkit-scrollbar {
+    display: block;
+    height: 6px;
+  }
+
+  .cd-carousel-track::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .cd-carousel-track::-webkit-scrollbar-thumb {
+    background-color: rgba(100, 116, 139, 0.55);
+    border-radius: 999px;
+  }
+
+  .cd-carousel-track::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(52, 211, 153, 0.65);
+  }
+}
+
+.cd-carousel-card {
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background-color 160ms ease;
+}
+
+.cd-carousel-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(52, 211, 153, 0.65) !important;
+  box-shadow: 0 10px 24px rgba(16, 185, 129, 0.16);
+  background-color: #0d1322 !important;
+}
+
+.cd-carousel-card:hover .cd-carousel-arrow {
+  background-color: rgba(16, 185, 129, 0.28) !important;
+  border-color: rgba(52, 211, 153, 0.7) !important;
+}
+
+.cd-carousel-card:hover .cd-carousel-cta {
+  color: #6ee7b7 !important;
+}
+
+.cd-social-pill {
+  transition:
+    transform 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    color 150ms ease;
+}
+
+.cd-social-pill:hover {
+  transform: translateY(-1px);
+  color: #ffffff !important;
+}
+
+.cd-social-instagram:hover {
+  border-color: rgba(244, 114, 182, 0.6) !important;
+  background-color: rgba(244, 114, 182, 0.14) !important;
+  box-shadow: 0 6px 18px rgba(244, 114, 182, 0.16);
+}
+
+.cd-social-tiktok:hover {
+  border-color: rgba(34, 211, 238, 0.6) !important;
+  background-color: rgba(34, 211, 238, 0.14) !important;
+  box-shadow: 0 6px 18px rgba(34, 211, 238, 0.16);
+}
+
+.cd-social-youtube:hover {
+  border-color: rgba(251, 113, 133, 0.6) !important;
+  background-color: rgba(251, 113, 133, 0.14) !important;
+  box-shadow: 0 6px 18px rgba(251, 113, 133, 0.16);
+}
+
+@keyframes cd-scroll-bounce {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+.cd-scroll-indicator-bounce {
+  animation: cd-scroll-bounce 1.35s ease-in-out infinite;
+}

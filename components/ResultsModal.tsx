@@ -1,5 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -22,13 +32,14 @@ import {
   Menu,
   MessageSquare,
   Smartphone,
-  Sparkles,
   Trophy,
   X,
   XCircle,
 } from 'lucide-react-native';
 
-import { RankHistoryChart } from '@/components/chart-duel/rank-history-chart';
+import { DailyGamesCarousel } from '@/components/chart-duel/daily-games-carousel';
+import { ScrollDownIndicator } from '@/components/chart-duel/scroll-down-indicator';
+import { SocialLinksBar } from '@/components/chart-duel/social-links-bar';
 import { useI18n } from '@/i18n';
 import { useMidnightCountdown } from '../hooks/useMidnightCountdown';
 import { usePwaInstallPrompt } from '../hooks/usePwaInstallPrompt';
@@ -38,8 +49,6 @@ import { trackFeatureUsed } from '../services/monitoring';
 import { getRankGrade, type RankGrade } from '../services/scoring';
 import {
   getActivePlayStreak,
-  loadDailyRankHistory,
-  type DailyRankHistory,
   type DuelGuess,
   type DuelOutcome,
 } from '../services/storage';
@@ -167,8 +176,92 @@ export function ResultsModal({
     null
   );
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const resultsScrollKey = `${category}:${playDate}:${isDesktop ? 'd' : 'm'}`;
+  const [scrollHintState, setScrollHintState] = useState({
+    key: '',
+    mobile: false,
+    desktopLeft: false,
+    desktopRight: false,
+  });
+  const showMobileScrollHint =
+    visible && scrollHintState.key === resultsScrollKey && scrollHintState.mobile;
+  const showDesktopLeftHint =
+    visible && scrollHintState.key === resultsScrollKey && scrollHintState.desktopLeft;
+  const showDesktopRightHint =
+    visible && scrollHintState.key === resultsScrollKey && scrollHintState.desktopRight;
+  const mobileScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const desktopLeftScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const desktopRightScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const mobileMetricsRef = useRef({ layoutHeight: 0, contentHeight: 0, offsetY: 0 });
+  const desktopLeftMetricsRef = useRef({ layoutHeight: 0, contentHeight: 0, offsetY: 0 });
+  const desktopRightMetricsRef = useRef({ layoutHeight: 0, contentHeight: 0, offsetY: 0 });
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const installShownTrackedRef = useRef(false);
+
+  const checkCanScrollMore = (m: { layoutHeight: number; contentHeight: number; offsetY: number }) =>
+    m.layoutHeight > 0 &&
+    m.contentHeight > m.layoutHeight + 24 &&
+    m.offsetY + m.layoutHeight < m.contentHeight - 36;
+
+  const updateScrollHint = useCallback(
+    (slot: 'mobile' | 'desktopLeft' | 'desktopRight', show: boolean) => {
+      setScrollHintState((prev) => {
+        const base =
+          prev.key === resultsScrollKey
+            ? prev
+            : { key: resultsScrollKey, mobile: false, desktopLeft: false, desktopRight: false };
+        if (base[slot] === show && prev.key === resultsScrollKey) return prev;
+        return { ...base, [slot]: show };
+      });
+    },
+    [resultsScrollKey]
+  );
+
+  const handleMobileScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      mobileMetricsRef.current = {
+        offsetY: event.nativeEvent.contentOffset.y,
+        layoutHeight: event.nativeEvent.layoutMeasurement.height,
+        contentHeight: event.nativeEvent.contentSize.height,
+      };
+      updateScrollHint('mobile', checkCanScrollMore(mobileMetricsRef.current));
+    },
+    [updateScrollHint]
+  );
+
+  const handleDesktopLeftScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      desktopLeftMetricsRef.current = {
+        offsetY: event.nativeEvent.contentOffset.y,
+        layoutHeight: event.nativeEvent.layoutMeasurement.height,
+        contentHeight: event.nativeEvent.contentSize.height,
+      };
+      updateScrollHint('desktopLeft', checkCanScrollMore(desktopLeftMetricsRef.current));
+    },
+    [updateScrollHint]
+  );
+
+  const handleDesktopRightScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      desktopRightMetricsRef.current = {
+        offsetY: event.nativeEvent.contentOffset.y,
+        layoutHeight: event.nativeEvent.layoutMeasurement.height,
+        contentHeight: event.nativeEvent.contentSize.height,
+      };
+      updateScrollHint('desktopRight', checkCanScrollMore(desktopRightMetricsRef.current));
+    },
+    [updateScrollHint]
+  );
+
+  useEffect(() => {
+    mobileMetricsRef.current.offsetY = 0;
+    desktopLeftMetricsRef.current.offsetY = 0;
+    desktopRightMetricsRef.current.offsetY = 0;
+    if (!visible) return;
+    mobileScrollRef.current?.scrollTo({ y: 0, animated: false });
+    desktopLeftScrollRef.current?.scrollTo({ y: 0, animated: false });
+    desktopRightScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [visible, resultsScrollKey]);
   const midnightCountdown = useMidnightCountdown(visible);
   const playStreakDays = visible ? Math.max(1, getActivePlayStreak(playDate).streakDays) : 1;
   const {
@@ -232,21 +325,6 @@ export function ResultsModal({
   const totalCards = matchups.length || results.length || 10;
   const rankStyle = getRankStyle(score, correctCount, totalCards);
   const rankCopy = t.results.ranks[rankStyle.grade];
-  const storedRankHistory = visible ? loadDailyRankHistory() : null;
-  const rankHistory: DailyRankHistory =
-    storedRankHistory && storedRankHistory.totalCompleted > 0
-      ? storedRankHistory
-      : {
-          counts: {
-            S: rankStyle.grade === 'S' ? 1 : 0,
-            A: rankStyle.grade === 'A' ? 1 : 0,
-            B: rankStyle.grade === 'B' ? 1 : 0,
-            C: rankStyle.grade === 'C' ? 1 : 0,
-            D: rankStyle.grade === 'D' ? 1 : 0,
-            F: rankStyle.grade === 'F' ? 1 : 0,
-          },
-          totalCompleted: 1,
-        };
 
   const formatGuessLabel = (guess: DuelGuess | undefined, outcome: DuelOutcome): string => {
     if (guess === 'UP') return t.results.pickedHigher;
@@ -471,44 +549,77 @@ export function ResultsModal({
               maxHeight: '92%',
             }}
             className="relative flex-row overflow-hidden rounded-3xl border border-[#1E293B] bg-[#090D16] shadow-2xl">
-            {/* Top-Right Icon-Only Home Button */}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t.results.homeButton}
-              onPress={onHome}
-              style={{
-                height: scalePx(38, scale, 34, 44),
-                width: scalePx(38, scale, 34, 44),
-              }}
-              className="absolute right-4 top-4 z-20 items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:border-slate-500 hover:bg-[#1E293B] active:scale-95">
-              <Home size={scalePx(18, scale, 16, 20)} color="#E2E8F0" />
-            </Pressable>
-
-            {/* Left Column: Rank, Score, Streak & Countdown, Deck Timeline + Share */}
-            <View style={{ flex: 1, minHeight: 0 }}>
+            {/* Left Column: Header + Timer & Streak, Rank, Category Switch, Score & Speed, Deck Timeline + Share */}
+            <View style={{ flex: 1, minHeight: 0 }} className="relative">
               <ScrollView
+                ref={desktopLeftScrollRef}
                 className="flex-1"
+                onLayout={(event) => {
+                  desktopLeftMetricsRef.current.layoutHeight = event.nativeEvent.layout.height;
+                  updateScrollHint('desktopLeft', checkCanScrollMore(desktopLeftMetricsRef.current));
+                }}
+                onContentSizeChange={(_w, h) => {
+                  desktopLeftMetricsRef.current.contentHeight = h;
+                  updateScrollHint('desktopLeft', checkCanScrollMore(desktopLeftMetricsRef.current));
+                }}
+                onScroll={handleDesktopLeftScroll}
+                scrollEventThrottle={60}
                 contentContainerStyle={{
-                  padding: scalePx(28, scale, 20, 36),
-                  gap: scalePx(16, scale, 12, 20),
+                  padding: scalePx(24, scale, 18, 32),
+                  gap: scalePx(14, scale, 10, 18),
                 }}
                 showsVerticalScrollIndicator={false}>
-                {/* Header */}
+                {/* Header: Date + Timer & Streak Pill Row + Category */}
                 <View className="items-center gap-1.5">
                   <Text
                     style={{ fontSize: scalePx(12, scale, 11, 14) }}
                     className="font-extrabold uppercase tracking-widest text-emerald-400">
                     {t.results.headerComplete(formatIsoDate(playDate))}
                   </Text>
+                  <View className="flex-row flex-wrap items-center justify-center gap-2">
+                    <View
+                      accessibilityLabel={`${t.results.nextDuelLabel}: ${midnightCountdown ?? '—:—:—'}`}
+                      className="flex-row items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-3 py-1">
+                      <Clock size={scalePx(12, scale, 11, 14)} color="#A78BFA" />
+                      <Text
+                        style={{ fontSize: scalePx(10, scale, 9, 12) }}
+                        className="font-bold uppercase tracking-wider text-slate-300">
+                        {t.results.nextDuelLabel}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: scalePx(12, scale, 11, 14),
+                          fontVariant: ['tabular-nums'],
+                        }}
+                        className="font-mono font-extrabold text-violet-200">
+                        {midnightCountdown ?? '—:—:—'}
+                      </Text>
+                    </View>
+
+                    <View
+                      accessibilityLabel={`${t.results.streakLabel}: ${t.results.streakBadgeLabel(playStreakDays)}`}
+                      className="flex-row items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-3 py-1">
+                      <Flame size={scalePx(12, scale, 11, 14)} color="#F59E0B" />
+                      <Text
+                        style={{
+                          fontSize: scalePx(11, scale, 10, 13),
+                          fontVariant: ['tabular-nums'],
+                        }}
+                        className="font-extrabold text-amber-300"
+                        numberOfLines={1}>
+                        {t.results.streakBadgeLabel(playStreakDays)}
+                      </Text>
+                    </View>
+                  </View>
                   <Text
-                    style={{ fontSize: scalePx(17, scale, 15, 20) }}
+                    style={{ fontSize: scalePx(16, scale, 14, 19) }}
                     className="text-center font-extrabold text-white">
                     {t.results.categoryLabel(categoryLabel)}
                   </Text>
                 </View>
 
                 {/* Animated Rank Badge */}
-                <View className="items-center py-1">
+                <View className="items-center py-0.5">
                   <Animated.View
                     style={[
                       animatedBadgeStyle,
@@ -544,10 +655,53 @@ export function ResultsModal({
                   </Text>
                 </View>
 
+                {/* Switch Today's Category (above Final Score & Avg Speed) */}
+                <View
+                  style={{ padding: scalePx(13, scale, 11, 16) }}
+                  className="rounded-2xl border border-[#1E293B] bg-[#111827]">
+                  <Text
+                    style={{ fontSize: scalePx(11, scale, 10, 13) }}
+                    className="mb-2 text-center font-bold uppercase tracking-widest text-slate-400">
+                    {t.results.switchCategoryTitle}
+                  </Text>
+                  <View className="flex-row gap-2">
+                    {DUEL_CATEGORIES.map((cat) => {
+                      const isCurrent = cat.id === category;
+                      const isDone = Boolean(completedCategories[cat.id]);
+                      const catLabel = t.categories[cat.id].label;
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={t.results.switchCategoryA11y(catLabel)}
+                          disabled={isCurrent}
+                          onPress={() => handleSelectCategoryWithReset(cat.id)}
+                          style={{ paddingVertical: scalePx(9, scale, 8, 11) }}
+                          className={`flex-1 flex-row items-center justify-center gap-1 rounded-xl border ${
+                            isCurrent
+                              ? 'border-emerald-400/60 bg-emerald-500/20'
+                              : 'border-[#1E293B] bg-[#090D16] hover:border-slate-500'
+                          }`}>
+                          {isDone && (
+                            <CheckCircle2 size={scalePx(13, scale, 11, 15)} color="#4ADE80" />
+                          )}
+                          <Text
+                            style={{ fontSize: scalePx(12, scale, 11, 14) }}
+                            className={`font-extrabold ${
+                              isCurrent ? 'text-emerald-200' : 'text-slate-300'
+                            }`}>
+                            {catLabel}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
                 {/* Final Score & Average Speed */}
                 <View className="flex-row gap-3">
                   <View
-                    style={{ padding: scalePx(16, scale, 12, 20) }}
+                    style={{ padding: scalePx(15, scale, 12, 18) }}
                     className="flex-1 items-center rounded-2xl border border-[#1E293B] bg-[#111827]">
                     <View className="flex-row items-center gap-1.5">
                       <Trophy size={scalePx(16, scale, 14, 18)} color="#4ADE80" />
@@ -573,7 +727,7 @@ export function ResultsModal({
                   </View>
 
                   <View
-                    style={{ padding: scalePx(16, scale, 12, 20) }}
+                    style={{ padding: scalePx(15, scale, 12, 18) }}
                     className="flex-1 items-center rounded-2xl border border-[#1E293B] bg-[#111827]">
                     <View className="flex-row items-center gap-1.5">
                       <Clock size={scalePx(16, scale, 14, 18)} color="#38BDF8" />
@@ -595,63 +749,6 @@ export function ResultsModal({
                       style={{ fontSize: scalePx(12, scale, 11, 14) }}
                       className="text-slate-500">
                       {t.results.perCardLabel}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Daily Play Streak & Next Daily Countdown */}
-                <View className="flex-row gap-3">
-                  <View
-                    style={{ padding: scalePx(14, scale, 11, 18) }}
-                    className="flex-1 items-center rounded-2xl border border-amber-400/35 bg-amber-500/10">
-                    <View className="flex-row items-center gap-1.5">
-                      <Flame size={scalePx(15, scale, 13, 17)} color="#F59E0B" />
-                      <Text
-                        style={{ fontSize: scalePx(11, scale, 10, 13) }}
-                        className="font-bold uppercase tracking-wider text-amber-200/90">
-                        {t.results.streakLabel}
-                      </Text>
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: scalePx(22, scale, 18, 26),
-                        fontVariant: ['tabular-nums'],
-                      }}
-                      className="mt-1 font-black text-amber-300">
-                      {t.results.streakDaysValue(playStreakDays)}
-                    </Text>
-                    <Text
-                      style={{ fontSize: scalePx(11, scale, 10, 13) }}
-                      className="mt-0.5 text-center text-amber-200/70"
-                      numberOfLines={1}>
-                      {t.results.streakKeepGoingHint}
-                    </Text>
-                  </View>
-
-                  <View
-                    style={{ padding: scalePx(14, scale, 11, 18) }}
-                    className="flex-1 items-center rounded-2xl border border-[#1E293B] bg-[#111827]">
-                    <View className="flex-row items-center gap-1.5">
-                      <Clock size={scalePx(15, scale, 13, 17)} color="#A78BFA" />
-                      <Text
-                        style={{ fontSize: scalePx(11, scale, 10, 13) }}
-                        className="font-bold uppercase tracking-wider text-slate-400">
-                        {t.results.nextDuelLabel}
-                      </Text>
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: scalePx(22, scale, 18, 26),
-                        fontVariant: ['tabular-nums'],
-                      }}
-                      className="mt-1 font-mono font-black text-violet-200">
-                      {midnightCountdown ?? '—:—:—'}
-                    </Text>
-                    <Text
-                      style={{ fontSize: scalePx(11, scale, 10, 13) }}
-                      className="mt-0.5 text-center text-slate-500"
-                      numberOfLines={1}>
-                      {t.results.nextDuelResetHint}
                     </Text>
                   </View>
                 </View>
@@ -776,71 +873,70 @@ export function ResultsModal({
                   </View>
                 ) : null}
               </ScrollView>
+
+              <ScrollDownIndicator
+                visible={showDesktopLeftHint}
+                onPress={() => {
+                  desktopLeftScrollRef.current?.scrollTo({
+                    y: desktopLeftMetricsRef.current.offsetY + 220,
+                    animated: true,
+                  });
+                }}
+                positionMode="absolute"
+                bottomOffset={12}
+              />
             </View>
 
-            {/* Right Column: Switch Today's Category -> Career Daily Ranks -> Install / Teaser / Feedback */}
+            {/* Right Column: Home Action Row + More Daily Games -> Install -> Follow Chart Duel -> Feedback */}
             <View
               style={{ flex: 0.95, minHeight: 0 }}
-              className="border-l border-[#1E293B] bg-[#0B101D]">
+              className="relative border-l border-[#1E293B] bg-[#0B101D]">
+              {/* Dedicated Top-Right Home Button Row (never overlaps More Daily Games) */}
+              <View
+                style={{
+                  paddingHorizontal: scalePx(24, scale, 18, 32),
+                  paddingTop: scalePx(16, scale, 14, 20),
+                  paddingBottom: scalePx(10, scale, 8, 12),
+                }}
+                className="flex-row items-center justify-end">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.results.homeButton}
+                  onPress={onHome}
+                  style={{
+                    height: scalePx(38, scale, 34, 44),
+                    width: scalePx(38, scale, 34, 44),
+                  }}
+                  className="items-center justify-center rounded-xl border border-[#1E293B] bg-[#111827] hover:border-slate-500 hover:bg-[#1E293B] active:scale-95">
+                  <Home size={scalePx(18, scale, 16, 20)} color="#E2E8F0" />
+                </Pressable>
+              </View>
+
               <ScrollView
+                ref={desktopRightScrollRef}
                 className="flex-1"
+                onLayout={(event) => {
+                  desktopRightMetricsRef.current.layoutHeight = event.nativeEvent.layout.height;
+                  updateScrollHint('desktopRight', checkCanScrollMore(desktopRightMetricsRef.current));
+                }}
+                onContentSizeChange={(_w, h) => {
+                  desktopRightMetricsRef.current.contentHeight = h;
+                  updateScrollHint('desktopRight', checkCanScrollMore(desktopRightMetricsRef.current));
+                }}
+                onScroll={handleDesktopRightScroll}
+                scrollEventThrottle={60}
                 contentContainerStyle={{
-                  paddingHorizontal: scalePx(28, scale, 20, 36),
-                  paddingTop: scalePx(64, scale, 56, 72),
-                  paddingBottom: scalePx(28, scale, 20, 36),
+                  paddingHorizontal: scalePx(24, scale, 18, 32),
+                  paddingTop: scalePx(4, scale, 2, 6),
+                  paddingBottom: scalePx(24, scale, 18, 30),
                   gap: scalePx(16, scale, 12, 20),
                 }}
                 showsVerticalScrollIndicator={false}>
-                {/* Switch Daily Category (above Career Daily Ranks) */}
-                <View
-                  style={{ padding: scalePx(16, scale, 14, 20) }}
-                  className="rounded-2xl border border-[#1E293B] bg-[#111827]">
-                  <Text
-                    style={{ fontSize: scalePx(11, scale, 10, 13) }}
-                    className="mb-2.5 text-center font-bold uppercase tracking-widest text-slate-400">
-                    {t.results.switchCategoryTitle}
-                  </Text>
-                  <View className="flex-row gap-2">
-                    {DUEL_CATEGORIES.map((cat) => {
-                      const isCurrent = cat.id === category;
-                      const isDone = Boolean(completedCategories[cat.id]);
-                      const catLabel = t.categories[cat.id].label;
-                      return (
-                        <Pressable
-                          key={cat.id}
-                          accessibilityRole="button"
-                          accessibilityLabel={t.results.switchCategoryA11y(catLabel)}
-                          disabled={isCurrent}
-                          onPress={() => handleSelectCategoryWithReset(cat.id)}
-                          style={{ paddingVertical: scalePx(10, scale, 8, 12) }}
-                          className={`flex-1 flex-row items-center justify-center gap-1 rounded-xl border ${
-                            isCurrent
-                              ? 'border-emerald-400/60 bg-emerald-500/20'
-                              : 'border-[#1E293B] bg-[#090D16] hover:border-slate-500'
-                          }`}>
-                          {isDone && (
-                            <CheckCircle2 size={scalePx(13, scale, 11, 15)} color="#4ADE80" />
-                          )}
-                          <Text
-                            style={{ fontSize: scalePx(12, scale, 11, 14) }}
-                            className={`font-extrabold ${
-                              isCurrent ? 'text-emerald-200' : 'text-slate-300'
-                            }`}>
-                            {catLabel}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                {/* Career Daily Duel Rank History Bar Chart */}
-                <RankHistoryChart
-                  history={rankHistory}
-                  currentGrade={rankStyle.grade}
-                  title={t.results.rankHistoryTitle}
-                  totalLabel={t.results.rankHistoryTotal(rankHistory.totalCompleted)}
-                  yAxisLabel={t.results.rankHistoryYAxis}
+                {/* More Daily Games Cross-Promo Carousel (prominent at top of right column) */}
+                <DailyGamesCarousel
+                  visible={visible}
+                  category={category}
+                  refreshKey={`${category}:${playDate}`}
                   desktopScale={scale}
                 />
 
@@ -901,27 +997,7 @@ export function ResultsModal({
                   </View>
                 ) : null}
 
-                {/* Mobile App Teaser + Feedback */}
-                <View
-                  style={{ padding: scalePx(16, scale, 14, 20) }}
-                  className="rounded-2xl border border-violet-500/30 bg-violet-950/25">
-                  <View className="mb-1.5 flex-row items-center gap-2">
-                    <Sparkles size={scalePx(16, scale, 14, 18)} color="#A78BFA" />
-                    <Text
-                      style={{ fontSize: scalePx(12, scale, 11, 14) }}
-                      className="font-extrabold uppercase tracking-widest text-violet-300">
-                      {t.results.mobileTeaserTitle}
-                    </Text>
-                  </View>
-                  <Text
-                    style={{
-                      fontSize: scalePx(13, scale, 12, 15),
-                      lineHeight: scalePx(20, scale, 18, 23),
-                    }}
-                    className="text-slate-300">
-                    {t.results.mobileTeaserBody}
-                  </Text>
-                </View>
+                <SocialLinksBar screen="results" variant="card" desktopScale={scale} />
 
                 {onOpenFeedback ? (
                   <Pressable
@@ -939,6 +1015,18 @@ export function ResultsModal({
                   </Pressable>
                 ) : null}
               </ScrollView>
+
+              <ScrollDownIndicator
+                visible={showDesktopRightHint}
+                onPress={() => {
+                  desktopRightScrollRef.current?.scrollTo({
+                    y: desktopRightMetricsRef.current.offsetY + 220,
+                    animated: true,
+                  });
+                }}
+                positionMode="absolute"
+                bottomOffset={12}
+              />
             </View>
           </View>
 
@@ -970,20 +1058,58 @@ export function ResultsModal({
           </Pressable>
 
           <ScrollView
-            contentContainerClassName="p-5 gap-4"
+            ref={mobileScrollRef}
+            onLayout={(event) => {
+              mobileMetricsRef.current.layoutHeight = event.nativeEvent.layout.height;
+              updateScrollHint('mobile', checkCanScrollMore(mobileMetricsRef.current));
+            }}
+            onContentSizeChange={(_w, h) => {
+              mobileMetricsRef.current.contentHeight = h;
+              updateScrollHint('mobile', checkCanScrollMore(mobileMetricsRef.current));
+            }}
+            onScroll={handleMobileScroll}
+            scrollEventThrottle={60}
+            contentContainerClassName="p-5 gap-3.5"
             showsVerticalScrollIndicator={false}>
-            {/* Header */}
-            <View className="items-center gap-1.5 px-10">
-              <Text className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-400">
+            {/* Header: Date + Timer & Streak Pill Row + Category */}
+            <View className="items-center gap-1.5">
+              <Text className="px-10 text-center text-[11px] font-extrabold uppercase tracking-widest text-emerald-400">
                 {t.results.headerComplete(formatIsoDate(playDate))}
               </Text>
+              <View className="flex-row flex-wrap items-center justify-center gap-1.5">
+                <View
+                  accessibilityLabel={`${t.results.nextDuelLabel}: ${midnightCountdown ?? '—:—:—'}`}
+                  className="flex-row items-center gap-1 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-0.5">
+                  <Clock size={11} color="#A78BFA" />
+                  <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                    {t.results.nextDuelLabel}
+                  </Text>
+                  <Text
+                    style={{ fontVariant: ['tabular-nums'] }}
+                    className="font-mono text-[11px] font-extrabold text-violet-200">
+                    {midnightCountdown ?? '—:—:—'}
+                  </Text>
+                </View>
+
+                <View
+                  accessibilityLabel={`${t.results.streakLabel}: ${t.results.streakBadgeLabel(playStreakDays)}`}
+                  className="flex-row items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-0.5">
+                  <Flame size={11} color="#F59E0B" />
+                  <Text
+                    style={{ fontVariant: ['tabular-nums'] }}
+                    className="text-[11px] font-extrabold text-amber-300"
+                    numberOfLines={1}>
+                    {t.results.streakBadgeLabel(playStreakDays)}
+                  </Text>
+                </View>
+              </View>
               <Text className="text-center text-sm font-extrabold text-white">
                 {t.results.categoryLabel(categoryLabel)}
               </Text>
             </View>
 
             {/* Large Animated Rank Badge */}
-            <View className="items-center py-1">
+            <View className="items-center py-0.5">
               <Animated.View
                 style={animatedBadgeStyle}
                 className={`h-28 w-28 items-center justify-center rounded-full border-2 shadow-lg ${rankStyle.badgeClass}`}>
@@ -1006,6 +1132,41 @@ export function ResultsModal({
               <Text className="mt-2.5 text-center text-xs font-medium text-slate-400">
                 {rankCopy.tagline}
               </Text>
+            </View>
+
+            {/* Switch Today's Category (above Final Score & Avg Speed) */}
+            <View className="rounded-2xl border border-[#1E293B] bg-[#111827] p-3">
+              <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">
+                {t.results.switchCategoryTitle}
+              </Text>
+              <View className="flex-row gap-1.5">
+                {DUEL_CATEGORIES.map((cat) => {
+                  const isCurrent = cat.id === category;
+                  const isDone = Boolean(completedCategories[cat.id]);
+                  const catLabel = t.categories[cat.id].label;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={t.results.switchCategoryA11y(catLabel)}
+                      disabled={isCurrent}
+                      onPress={() => handleSelectCategoryWithReset(cat.id)}
+                      className={`flex-1 flex-row items-center justify-center gap-1 rounded-xl border py-2 ${
+                        isCurrent
+                          ? 'border-emerald-400/60 bg-emerald-500/20'
+                          : 'border-[#1E293B] bg-[#090D16] hover:border-slate-500'
+                      }`}>
+                      {isDone && <CheckCircle2 size={11} color="#4ADE80" />}
+                      <Text
+                        className={`text-[11px] font-extrabold ${
+                          isCurrent ? 'text-emerald-200' : 'text-slate-300'
+                        }`}>
+                        {catLabel}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
 
             {/* Final Score & Average Answer Speed */}
@@ -1036,43 +1197,6 @@ export function ResultsModal({
                   {avgSpeedDisplay}
                 </Text>
                 <Text className="text-[11px] text-slate-500">{t.results.perCardLabel}</Text>
-              </View>
-            </View>
-
-            {/* Daily Play Streak & Next Daily Countdown */}
-            <View className="flex-row gap-3">
-              <View className="flex-1 items-center rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3">
-                <View className="flex-row items-center gap-1.5">
-                  <Flame size={13} color="#F59E0B" />
-                  <Text className="text-[10px] font-bold uppercase tracking-wider text-amber-200/90">
-                    {t.results.streakLabel}
-                  </Text>
-                </View>
-                <Text
-                  style={{ fontVariant: ['tabular-nums'] }}
-                  className="mt-1 text-xl font-black text-amber-300">
-                  {t.results.streakDaysValue(playStreakDays)}
-                </Text>
-                <Text className="mt-0.5 text-center text-[10px] text-amber-200/70" numberOfLines={1}>
-                  {t.results.streakKeepGoingHint}
-                </Text>
-              </View>
-
-              <View className="flex-1 items-center rounded-2xl border border-[#1E293B] bg-[#111827] p-3">
-                <View className="flex-row items-center gap-1.5">
-                  <Clock size={13} color="#A78BFA" />
-                  <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {t.results.nextDuelLabel}
-                  </Text>
-                </View>
-                <Text
-                  style={{ fontVariant: ['tabular-nums'] }}
-                  className="mt-1 font-mono text-xl font-black text-violet-200">
-                  {midnightCountdown ?? '—:—:—'}
-                </Text>
-                <Text className="mt-0.5 text-center text-[10px] text-slate-500" numberOfLines={1}>
-                  {t.results.nextDuelResetHint}
-                </Text>
               </View>
             </View>
 
@@ -1176,48 +1300,11 @@ export function ResultsModal({
               </View>
             ) : null}
 
-            {/* Switch Daily Category (above Career Daily Ranks) */}
-            <View className="rounded-2xl border border-[#1E293B] bg-[#111827] p-3">
-              <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">
-                {t.results.switchCategoryTitle}
-              </Text>
-              <View className="flex-row gap-1.5">
-                {DUEL_CATEGORIES.map((cat) => {
-                  const isCurrent = cat.id === category;
-                  const isDone = Boolean(completedCategories[cat.id]);
-                  const catLabel = t.categories[cat.id].label;
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={t.results.switchCategoryA11y(catLabel)}
-                      disabled={isCurrent}
-                      onPress={() => handleSelectCategoryWithReset(cat.id)}
-                      className={`flex-1 flex-row items-center justify-center gap-1 rounded-xl border py-2 ${
-                        isCurrent
-                          ? 'border-emerald-400/60 bg-emerald-500/20'
-                          : 'border-[#1E293B] bg-[#090D16] hover:border-slate-500'
-                      }`}>
-                      {isDone && <CheckCircle2 size={11} color="#4ADE80" />}
-                      <Text
-                        className={`text-[11px] font-extrabold ${
-                          isCurrent ? 'text-emerald-200' : 'text-slate-300'
-                        }`}>
-                        {catLabel}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            {/* Career Daily Duel Rank History Bar Chart */}
-            <RankHistoryChart
-              history={rankHistory}
-              currentGrade={rankStyle.grade}
-              title={t.results.rankHistoryTitle}
-              totalLabel={t.results.rankHistoryTotal(rankHistory.totalCompleted)}
-              yAxisLabel={t.results.rankHistoryYAxis}
+            {/* More Daily Games Cross-Promo Carousel (prominent right below Share) */}
+            <DailyGamesCarousel
+              visible={visible}
+              category={category}
+              refreshKey={`${category}:${playDate}`}
             />
 
             {/* Add to Home Screen Prompt (Web PWA / iOS Safari) */}
@@ -1263,18 +1350,7 @@ export function ResultsModal({
               </View>
             ) : null}
 
-            {/* Mobile App Teaser Card */}
-            <View className="rounded-2xl border border-violet-500/30 bg-violet-950/25 p-3.5">
-              <View className="mb-1 flex-row items-center gap-1.5">
-                <Sparkles size={14} color="#A78BFA" />
-                <Text className="text-[11px] font-extrabold uppercase tracking-widest text-violet-300">
-                  {t.results.mobileTeaserTitle}
-                </Text>
-              </View>
-              <Text className="text-xs leading-5 text-slate-300">
-                {t.results.mobileTeaserBody}
-              </Text>
-            </View>
+            <SocialLinksBar screen="results" variant="card" />
 
             {onOpenFeedback ? (
               <Pressable
@@ -1289,6 +1365,18 @@ export function ResultsModal({
               </Pressable>
             ) : null}
           </ScrollView>
+
+          <ScrollDownIndicator
+            visible={showMobileScrollHint}
+            onPress={() => {
+              mobileScrollRef.current?.scrollTo({
+                y: mobileMetricsRef.current.offsetY + 260,
+                animated: true,
+              });
+            }}
+            positionMode="absolute"
+            bottomOffset={12}
+          />
         </View>
 
         {breakdownPopup}

@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Link, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -23,6 +31,9 @@ import {
 import { FeedbackModal } from '@/components/chart-duel/feedback-modal';
 import { HowToPlayModal } from '@/components/chart-duel/how-to-play-modal';
 import { LanguageSelector } from '@/components/chart-duel/language-selector';
+import { RankHistoryChart } from '@/components/chart-duel/rank-history-chart';
+import { ScrollDownIndicator } from '@/components/chart-duel/scroll-down-indicator';
+import { SocialLinksBar } from '@/components/chart-duel/social-links-bar';
 import { useI18n } from '@/i18n';
 import { useMidnightCountdown } from '../../hooks/useMidnightCountdown';
 import { scalePx, useViewport } from '../../hooks/useViewport';
@@ -33,8 +44,10 @@ import {
   loadActiveChartRunState,
   loadAllDailyDuelStates,
   loadChartRunStats,
+  loadDailyRankHistory,
   resetDailyPlaysAndOnboarding,
   type ActivePlayStreak,
+  type DailyRankHistory,
   type PersistedDailyDuelState,
 } from '../../services/storage';
 import {
@@ -432,13 +445,87 @@ export default function HomeScreen() {
     streakDays: 0,
     playedToday: false,
   });
+  const [dailyRankHistory, setDailyRankHistory] = useState<DailyRankHistory>({
+    counts: { S: 0, A: 0, B: 0, C: 0, D: 0, F: 0 },
+    totalCompleted: 0,
+  });
   const [showHelp, setShowHelp] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [scrollHintState, setScrollHintState] = useState<{ isDesktop: boolean; show: boolean }>({
+    isDesktop: false,
+    show: false,
+  });
+  const showScrollHint = scrollHintState.isDesktop === isDesktop && scrollHintState.show;
+  const homeScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const scrollMetricsRef = useRef({ layoutHeight: 0, contentHeight: 0, offsetY: 0 });
+
+  const syncScrollViewIndicator = useCallback(() => {
+    const { layoutHeight, contentHeight, offsetY } = scrollMetricsRef.current;
+    if (layoutHeight <= 0 || contentHeight <= 0) {
+      setScrollHintState({ isDesktop, show: false });
+      return;
+    }
+    const canScrollMore =
+      contentHeight > layoutHeight + 24 && offsetY + layoutHeight < contentHeight - 36;
+    setScrollHintState({ isDesktop, show: canScrollMore });
+  }, [isDesktop]);
+
+  const handleHomeScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollMetricsRef.current.offsetY = event.nativeEvent.contentOffset.y;
+      scrollMetricsRef.current.layoutHeight = event.nativeEvent.layoutMeasurement.height;
+      scrollMetricsRef.current.contentHeight = event.nativeEvent.contentSize.height;
+      syncScrollViewIndicator();
+    },
+    [syncScrollViewIndicator]
+  );
+
+  // On mobile web, the document body scrolls rather than an inner ScrollView.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || isDesktop || typeof window === 'undefined') {
+      return;
+    }
+    const checkDocumentScroll = () => {
+      const doc = document.documentElement;
+      const scrollHeight = Math.max(doc.scrollHeight, document.body?.scrollHeight ?? 0);
+      const viewportHeight = window.innerHeight;
+      const scrollTop = window.scrollY || doc.scrollTop || 0;
+      const canScrollMore =
+        scrollHeight > viewportHeight + 24 && scrollTop + viewportHeight < scrollHeight - 36;
+      setScrollHintState({ isDesktop: false, show: canScrollMore });
+    };
+
+    const rafId = window.requestAnimationFrame(checkDocumentScroll);
+    window.addEventListener('scroll', checkDocumentScroll, { passive: true });
+    window.addEventListener('resize', checkDocumentScroll);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(checkDocumentScroll) : null;
+    if (resizeObserver && document.body) {
+      resizeObserver.observe(document.body);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', checkDocumentScroll);
+      window.removeEventListener('resize', checkDocumentScroll);
+      resizeObserver?.disconnect();
+    };
+  }, [isDesktop]);
+
+  const handleScrollDownPress = useCallback(() => {
+    if (Platform.OS === 'web' && !isDesktop && typeof window !== 'undefined') {
+      window.scrollBy({ top: Math.round(window.innerHeight * 0.55), behavior: 'smooth' });
+      return;
+    }
+    const nextY = scrollMetricsRef.current.offsetY + 260;
+    homeScrollRef.current?.scrollTo({ y: nextY, animated: true });
+  }, [isDesktop]);
 
   const handleMidnightRollover = useCallback((nextIsoDate: string) => {
     setTodayDate(nextIsoDate);
     setSavedRuns(loadAllDailyDuelStates(nextIsoDate));
     setPlayStreak(getActivePlayStreak(nextIsoDate));
+    setDailyRankHistory(loadDailyRankHistory());
   }, []);
 
   const midnightCountdown = useMidnightCountdown(true, handleMidnightRollover);
@@ -454,6 +541,7 @@ export default function HomeScreen() {
       setTodayDate(currentDate);
       setSavedRuns(loadAllDailyDuelStates(currentDate));
       setPlayStreak(getActivePlayStreak(currentDate));
+      setDailyRankHistory(loadDailyRankHistory());
       setChartRunHighScore(loadChartRunStats().highScore);
       const activeRun = loadActiveChartRunState();
       setIsChartRunInProgress(Boolean(activeRun && activeRun.hearts > 0 && activeRun.roundsPlayed > 0));
@@ -469,6 +557,7 @@ export default function HomeScreen() {
     const syncDateOnResume = () => {
       if (document.visibilityState !== 'visible') return;
       const currentDate = getLocalIsoDate();
+      setDailyRankHistory(loadDailyRankHistory());
       if (currentDate !== todayDate) {
         setTodayDate(currentDate);
         setSavedRuns(loadAllDailyDuelStates(currentDate));
@@ -513,9 +602,20 @@ export default function HomeScreen() {
     const heroPadding = scalePx(32, scale, 22, 42);
 
     return (
-      <SafeAreaView className="flex-1 bg-transparent">
+      <SafeAreaView className="relative flex-1 bg-transparent">
         <ScrollView
+          ref={homeScrollRef}
           className="flex-1"
+          onLayout={(event) => {
+            scrollMetricsRef.current.layoutHeight = event.nativeEvent.layout.height;
+            syncScrollViewIndicator();
+          }}
+          onContentSizeChange={(_w, h) => {
+            scrollMetricsRef.current.contentHeight = h;
+            syncScrollViewIndicator();
+          }}
+          onScroll={handleHomeScroll}
+          scrollEventThrottle={60}
           contentContainerStyle={{
             flexGrow: 1,
             paddingHorizontal: scalePx(28, scale, 20, 48),
@@ -786,7 +886,7 @@ export default function HomeScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={primaryCtaLabel}
                       style={{
-                        paddingVertical: scalePx(20, scale, 16, 24),
+                        paddingVertical: scalePx(18, scale, 15, 22),
                         paddingHorizontal: scalePx(24, scale, 18, 30),
                       }}
                       className={`w-full shrink-0 flex-row items-center justify-center gap-3 rounded-2xl shadow-lg active:scale-[0.99] ${
@@ -812,6 +912,18 @@ export default function HomeScreen() {
                       </Text>
                     </Pressable>
                   </Link>
+
+                  <RankHistoryChart
+                    history={dailyRankHistory}
+                    title={t.results.rankHistoryTitle}
+                    totalLabel={t.results.rankHistoryTotal(dailyRankHistory.totalCompleted)}
+                    yAxisLabel={t.results.rankHistoryYAxis}
+                    emptyHint={t.results.rankHistoryEmptyHint}
+                    compact
+                    nested
+                    collapsible
+                    desktopScale={scale}
+                  />
                 </View>
               </View>
 
@@ -835,6 +947,8 @@ export default function HomeScreen() {
                   joinCtaLabel={t.home.friendDuelJoinCta}
                   desktopScale={scale}
                 />
+
+                <SocialLinksBar screen="home" variant="banner" desktopScale={scale} />
 
                 <Pressable
                   accessibilityRole="button"
@@ -902,6 +1016,13 @@ export default function HomeScreen() {
             </View>
           </View>
         </ScrollView>
+
+        <ScrollDownIndicator
+          visible={showScrollHint}
+          onPress={handleScrollDownPress}
+          positionMode="absolute"
+          bottomOffset={16}
+        />
 
         <HowToPlayModal visible={showHelp} onClose={() => setShowHelp(false)} />
         <FeedbackModal
@@ -1123,6 +1244,19 @@ export default function HomeScreen() {
                   </Text>
                 </Pressable>
               </Link>
+
+              <View className="mt-4">
+                <RankHistoryChart
+                  history={dailyRankHistory}
+                  title={t.results.rankHistoryTitle}
+                  totalLabel={t.results.rankHistoryTotal(dailyRankHistory.totalCompleted)}
+                  yAxisLabel={t.results.rankHistoryYAxis}
+                  emptyHint={t.results.rankHistoryEmptyHint}
+                  compact
+                  nested
+                  collapsible
+                />
+              </View>
             </View>
 
             {/* Card 2 (Active): Chart Run - Infinite Survival */}
@@ -1146,6 +1280,8 @@ export default function HomeScreen() {
           </View>
 
           <View className="gap-3 pt-1">
+            <SocialLinksBar screen="home" variant="card" />
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t.home.feedbackBannerA11y}
@@ -1200,12 +1336,30 @@ export default function HomeScreen() {
         <View className="flex-1 px-5 pt-6 pb-12">{mobileBody}</View>
       ) : (
         <ScrollView
+          ref={homeScrollRef}
           className="flex-1"
+          onLayout={(event) => {
+            scrollMetricsRef.current.layoutHeight = event.nativeEvent.layout.height;
+            syncScrollViewIndicator();
+          }}
+          onContentSizeChange={(_w, h) => {
+            scrollMetricsRef.current.contentHeight = h;
+            syncScrollViewIndicator();
+          }}
+          onScroll={handleHomeScroll}
+          scrollEventThrottle={60}
           contentContainerClassName="flex-grow px-5 pt-6 pb-12"
           showsVerticalScrollIndicator={false}>
           {mobileBody}
         </ScrollView>
       )}
+
+      <ScrollDownIndicator
+        visible={showScrollHint}
+        onPress={handleScrollDownPress}
+        positionMode={Platform.OS === 'web' ? 'fixed' : 'absolute'}
+        bottomOffset={16}
+      />
 
       <HowToPlayModal visible={showHelp} onClose={() => setShowHelp(false)} />
       <FeedbackModal
