@@ -1,5 +1,6 @@
-import { Text, View } from 'react-native';
-import { BarChart3 } from 'lucide-react-native';
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { BarChart3, ChevronDown } from 'lucide-react-native';
 
 import { scalePx } from '../../../hooks/useViewport';
 import type { RankGrade } from '../../../services/scoring';
@@ -7,10 +8,15 @@ import { DAILY_RANK_GRADES, type DailyRankHistory } from '../../../services/stor
 
 interface RankHistoryChartProps {
   history: DailyRankHistory;
-  currentGrade: RankGrade;
+  currentGrade?: RankGrade;
   title: string;
   totalLabel: string;
   yAxisLabel: string;
+  emptyHint?: string;
+  compact?: boolean;
+  nested?: boolean;
+  collapsible?: boolean;
+  defaultExpanded?: boolean;
   desktopScale?: number;
 }
 
@@ -105,37 +111,69 @@ export function RankHistoryChart({
   title,
   totalLabel,
   yAxisLabel,
+  emptyHint,
+  compact = false,
+  nested = false,
+  collapsible = false,
+  defaultExpanded = false,
   desktopScale,
 }: RankHistoryChartProps) {
+  const [expanded, setExpanded] = useState(!collapsible || defaultExpanded);
+  const isExpanded = collapsible ? expanded : true;
   const isDesktop = typeof desktopScale === 'number';
   const maxCount = Math.max(...DAILY_RANK_GRADES.map((grade) => history.counts[grade] ?? 0), 0);
   const { yMax, ticks } = computeYAxisScale(maxCount);
 
-  const plotHeight = isDesktop ? scalePx(116, desktopScale, 96, 136) : 100;
-  const countLabelHeight = isDesktop ? scalePx(18, desktopScale, 16, 20) : 16;
+  const plotHeight = compact
+    ? isDesktop
+      ? scalePx(84, desktopScale, 72, 98)
+      : 72
+    : isDesktop
+      ? scalePx(116, desktopScale, 96, 136)
+      : 100;
+  const countLabelHeight = compact
+    ? isDesktop
+      ? scalePx(16, desktopScale, 14, 18)
+      : 14
+    : isDesktop
+      ? scalePx(18, desktopScale, 16, 20)
+      : 16;
   const barAreaHeight = plotHeight - countLabelHeight;
-  const cardPadding = isDesktop ? scalePx(16, desktopScale, 14, 20) : 14;
+  const cardPadding = compact
+    ? isDesktop
+      ? scalePx(14, desktopScale, 12, 18)
+      : 12
+    : isDesktop
+      ? scalePx(16, desktopScale, 14, 20)
+      : 14;
   const titleSize = isDesktop ? scalePx(12, desktopScale, 11, 14) : 11;
   const tickFontSize = isDesktop ? scalePx(11, desktopScale, 10, 12) : 10;
-  const countFontSize = isDesktop ? scalePx(12, desktopScale, 11, 14) : 11;
+  const countFontSize = compact
+    ? isDesktop
+      ? scalePx(11, desktopScale, 10, 13)
+      : 10
+    : isDesktop
+      ? scalePx(12, desktopScale, 11, 14)
+      : 11;
   const xLabelSize = isDesktop ? scalePx(12, desktopScale, 11, 14) : 11;
 
-  return (
+  const headerContent = (
     <View
-      style={{ padding: cardPadding }}
-      className="rounded-2xl border border-[#1E293B] bg-[#111827]">
-      {/* Header */}
-      <View className="mb-3 flex-row items-center justify-between gap-2">
-        <View className="flex-row items-center gap-1.5">
-          <BarChart3 size={isDesktop ? scalePx(15, desktopScale, 14, 18) : 14} color="#34D399" />
-          <Text
-            style={{ fontSize: titleSize }}
-            className="font-extrabold uppercase tracking-widest text-slate-300">
-            {title}
-          </Text>
-        </View>
+      className={`${isExpanded ? (compact ? 'mb-2' : 'mb-3') : ''} flex-row items-center justify-between gap-2`}>
+      <View className="flex-row items-center gap-1.5">
+        <BarChart3 size={isDesktop ? scalePx(15, desktopScale, 14, 18) : 14} color="#34D399" />
+        <Text
+          style={{ fontSize: titleSize }}
+          className="font-extrabold uppercase tracking-widest text-slate-300">
+          {title}
+        </Text>
+      </View>
 
-        <View className="rounded-full border border-[#1E293B] bg-[#090D16] px-2.5 py-0.5">
+      <View className="flex-row items-center gap-1.5">
+        <View
+          className={`rounded-full border border-[#1E293B] px-2.5 py-0.5 ${
+            nested ? 'bg-[#111827]' : 'bg-[#090D16]'
+          }`}>
           <Text
             style={{
               fontSize: tickFontSize,
@@ -145,12 +183,42 @@ export function RankHistoryChart({
             {totalLabel}
           </Text>
         </View>
+        {collapsible ? (
+          <View
+            style={{
+              transform: [{ rotate: isExpanded ? '180deg' : '0deg' }],
+            }}>
+            <ChevronDown size={isDesktop ? scalePx(16, desktopScale, 14, 18) : 15} color="#94A3B8" />
+          </View>
+        ) : null}
       </View>
+    </View>
+  );
 
-      {/* Chart Area: Y-Axis + Bars */}
+  return (
+    <View
+      style={{ padding: cardPadding }}
+      className={`rounded-2xl border border-[#1E293B] ${nested ? 'bg-[#090D16]' : 'bg-[#111827]'}`}>
+      {/* Header (Toggleable Dropdown when collapsible) */}
+      {collapsible ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          accessibilityState={{ expanded: isExpanded }}
+          onPress={() => setExpanded((prev) => !prev)}
+          className="active:opacity-80">
+          {headerContent}
+        </Pressable>
+      ) : (
+        headerContent
+      )}
+
+      {isExpanded ? (
+        <>
+          {/* Chart Area: Y-Axis + Bars */}
       <View className="flex-row items-end gap-2">
         {/* Y-Axis Column */}
-        <View style={{ width: 26, height: plotHeight }} className="justify-between">
+        <View style={{ width: 36, height: plotHeight }} className="justify-between">
           <Text
             style={{
               fontSize: tickFontSize - 1,
@@ -239,9 +307,9 @@ export function RankHistoryChart({
           </View>
 
           {/* X-Axis Labels (S, A, B, C, D, F) */}
-          <View className="mt-2 flex-row items-center gap-2 px-1">
+          <View className={`${compact ? 'mt-1.5' : 'mt-2'} flex-row items-center gap-2 px-1`}>
             {DAILY_RANK_GRADES.map((grade) => {
-              const isCurrent = grade === currentGrade;
+              const isCurrent = currentGrade !== undefined && grade === currentGrade;
               const style = RANK_BAR_STYLES[grade];
 
               return (
@@ -264,6 +332,16 @@ export function RankHistoryChart({
           </View>
         </View>
       </View>
+
+      {history.totalCompleted === 0 && emptyHint ? (
+        <Text
+          style={{ fontSize: tickFontSize }}
+          className="mt-2 text-center font-medium text-slate-500">
+          {emptyHint}
+        </Text>
+      ) : null}
+        </>
+      ) : null}
     </View>
   );
 }

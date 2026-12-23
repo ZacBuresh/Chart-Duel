@@ -28,6 +28,8 @@ export type AppFeatureName =
   | 'audio_mute_toggle'
   | 'results_share'
   | 'results_inspect_card'
+  | 'daily_carousel_click'
+  | 'social_link_click'
   | 'spotify_track_open'
   | 'how_to_play_open'
   | 'tutorial_start'

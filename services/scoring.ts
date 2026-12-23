@@ -18,11 +18,11 @@ export type RankGrade = 'S' | 'A' | 'B' | 'C' | 'D' | 'F';
 
 export const RANK_THRESHOLDS = {
   /** S-Rank also requires a flawless run (all cards answered correctly). */
-  S: 8000,
-  A: 7000,
-  B: 5400,
-  C: 3600,
-  D: 2000,
+  S: 8800,
+  A: 8000,
+  B: 6800,
+  C: 5400,
+  D: 3800,
 } as const;
 
 export function roundCombo(combo: number): number {
